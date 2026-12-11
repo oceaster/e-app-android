@@ -53,6 +53,26 @@ key and its password belong in private storage with a protected recovery copy.
 Use the same app signing certificate when enrolling in the stores to support
 updates across distribution channels.
 
+## Self-update
+
+e-app updates itself from this repository's latest GitHub release (`app/.../Updater.java`), because
+it holds no data of its own: the session and everything else live on the e-server.
+
+- **When:** it checks on start, whenever it comes to the front, every five minutes while open, and
+  every fifteen minutes from a background job. A newer release is downloaded straight away.
+- **Verified first:** the `SHA256SUMS` line, the same package, a higher version code, and the
+  installed app's own signing certificate.
+- **Installed when left:** the install runs after the app is left, not while it is open, because an
+  install ends the app. The next open starts the new version, and Auto Join reconnects.
+- **Never cut short:** a file being chosen or saved, or a sign-in out in the browser.
+- **The first time:** Android asks once to allow installs from e-app. It may also ask the person to
+  confirm the first update, if e-app was installed from a browser. That confirmation appears the
+  next time e-app is open. After that, updates are silent on Android 12 and later.
+- **Bootstrapping:** 0.1.8 and earlier have no updater. Install the first release with it by hand.
+- **Testing:** in debuggable builds only, a folder at `files/update-feed` (holding `latest`, plus
+  `vX.Y.Z/Easter-e-app-Android.apk` and `SHA256SUMS`) replaces GitHub, so two debug builds can update
+  each other on an emulator.
+
 ## Shared UI
 
 Synchronize from a reviewed desktop checkout with `python3 scripts/sync-ui.py /path/to/e-app`.

@@ -53,7 +53,7 @@ public final class MainActivity extends Activity {
    @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){return !r.getUrl().toString().startsWith(HOME);}
   });
   deviceId=getSharedPreferences("device",0).getString("id","");if(deviceId.isEmpty()){deviceId=UUID.randomUUID().toString();getSharedPreferences("device",0).edit().putString("id",deviceId).apply();}
-  restore();setup.loadUrl(HOME+"shell.html");handle(getIntent());clock.postDelayed(idleCheck,30000);
+  restore();setup.loadUrl(HOME+"shell.html");handle(getIntent());clock.postDelayed(idleCheck,30000);Updater.schedule(this);
  }
  WebResourceResponse empty(){return new WebResourceResponse("text/plain","UTF-8",404,"Not Found",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
  WebView web(){WebView w=new WebView(this);w.setBackgroundColor(0xff111113);WebSettings s=w.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setMediaPlaybackRequiresUserGesture(true);s.setUserAgentString(s.getUserAgentString()+" EasterAndroid/0.1.0");
@@ -73,7 +73,7 @@ public final class MainActivity extends Activity {
      result.confirm("true");
     }catch(Exception e){result.confirm("false");}return true;
    }
-   @Override public boolean onShowFileChooser(WebView view,ValueCallback<Uri[]> callback,FileChooserParams params){if(files!=null)files.onReceiveValue(null);files=callback;try{startActivityForResult(params.createIntent(),41);}catch(Exception e){files.onReceiveValue(null);files=null;}return true;}
+   @Override public boolean onShowFileChooser(WebView view,ValueCallback<Uri[]> callback,FileChooserParams params){if(files!=null)files.onReceiveValue(null);files=callback;Updater.choosingFile=true;try{startActivityForResult(params.createIntent(),41);}catch(Exception e){files.onReceiveValue(null);files=null;}return true;}
    @Override public void onPermissionRequest(PermissionRequest request){runOnUiThread(()->{
     if(w!=remote||!sameOrigin(request.getOrigin().toString(),origin)){request.deny();return;}
     ArrayList<String> missing=new ArrayList<>();
@@ -94,7 +94,7 @@ public final class MainActivity extends Activity {
    }
   });return w;
  }
- @Override public void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==41&&files!=null){files.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result,data));files=null;}if(request==43&&result==RESULT_OK&&data!=null&&downloadUrl!=null){final Uri destination=data.getData();final String source=downloadUrl;downloadUrl=null;network.execute(()->download(source,destination));}}
+ @Override public void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);Updater.choosingFile=false;if(request==41&&files!=null){files.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result,data));files=null;}if(request==43&&result==RESULT_OK&&data!=null&&downloadUrl!=null){final Uri destination=data.getData();final String source=downloadUrl;downloadUrl=null;network.execute(()->download(source,destination));}}
  static String mediaPermission(String resource){
   if(PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource))return android.Manifest.permission.CAMERA;
   if(PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource))return android.Manifest.permission.RECORD_AUDIO;
@@ -132,7 +132,7 @@ public final class MainActivity extends Activity {
  void external(String url){try{Uri u=Uri.parse(url);if("https".equals(u.getScheme())&&u.getUserInfo()==null)startActivity(new Intent(Intent.ACTION_VIEW,u));}catch(Exception e){Toast.makeText(this,"No browser could open this link.",Toast.LENGTH_LONG).show();}}
  void connect(String address)throws Exception{String checked=server(address);if(token.isEmpty())throw new Exception("Sign in before choosing an e-server.");runOnUiThread(()->{home();lastInteraction=SystemClock.elapsedRealtime();origin=checked;setup.setVisibility(View.GONE);remote=web();CookieManager.getInstance().setAcceptThirdPartyCookies(remote,false);root.addView(remote,new LinearLayout.LayoutParams(-1,0,1));
   remote.setOverScrollMode(View.OVER_SCROLL_NEVER);
-  remote.setDownloadListener((url,agent,disposition,mime,length)->{if(!sameOrigin(url,origin)){external(url);return;}downloadUrl=url;Intent choose=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime==null?"application/octet-stream":mime).putExtra(Intent.EXTRA_TITLE,URLUtil.guessFileName(url,disposition,mime));startActivityForResult(choose,43);});
+  remote.setDownloadListener((url,agent,disposition,mime,length)->{if(!sameOrigin(url,origin)){external(url);return;}downloadUrl=url;Updater.choosingFile=true;Intent choose=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime==null?"application/octet-stream":mime).putExtra(Intent.EXTRA_TITLE,URLUtil.guessFileName(url,disposition,mime));startActivityForResult(choose,43);});
   remote.setWebViewClient(new WebViewClient(){
    String attemptedPin="";
    boolean inChrome=false, binding=false;
@@ -260,9 +260,38 @@ public final class MainActivity extends Activity {
   }else backInView(view);
  }
  private void backInView(WebView view){if(view.canGoBack())view.goBack();else home();}
+ // UPDATES (Updater.java): look whenever e-app comes to the front and every five minutes while it is
+ // there; install once it is left. A confirmation Android asked for while e-app was away is shown now.
+ final Runnable updatePoll=new Runnable(){public void run(){lookForUpdate(0);clock.postDelayed(this,5*60*1000);}};
+ boolean installPermissionAsked=false;
+ void lookForUpdate(long gap){
+  final Context app=getApplicationContext();
+  network.execute(()->{
+   Updater.check(app,gap,true);
+   if(Updater.ready&&!getPackageManager().canRequestPackageInstalls())runOnUiThread(this::askInstallPermission);
+  });
+ }
+ void askInstallPermission(){
+  if(installPermissionAsked||isFinishing()||!Updater.foreground)return;
+  installPermissionAsked=true;
+  new AlertDialog.Builder(this).setTitle("Keep e-app up to date").setMessage("A new version of e-app is ready. Allow e-app to install its own updates, so it can keep itself current.")
+   .setPositiveButton("Allow",(d,n)->{try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())));}catch(Exception ignored){}})
+   .setNegativeButton("Not now",null).show();
+ }
+ @Override protected void onStart(){
+  super.onStart();Updater.foreground=true;
+  clock.removeCallbacks(updatePoll);
+  lookForUpdate(Updater.wantsConfirmation(this)?0:15*1000);
+  clock.postDelayed(updatePoll,5*60*1000);
+ }
+ @Override protected void onStop(){
+  super.onStop();Updater.foreground=false;clock.removeCallbacks(updatePoll);
+  // Left, not closed: this is when an update installs (UpdateJob), unless live work is under way.
+  Updater.soon(getApplicationContext());
+ }
  @Override protected void onPause(){super.onPause();if(remote!=null)remote.onPause();}
  @Override protected void onResume(){super.onResume();checkIdle();if(remote!=null)remote.onResume();}
- @Override protected void onDestroy(){clock.removeCallbacks(idleCheck);microsoft.cancel();network.shutdownNow();for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null)remote.destroy();setup.destroy();super.onDestroy();}
+ @Override protected void onDestroy(){clock.removeCallbacks(idleCheck);clock.removeCallbacks(updatePoll);microsoft.cancel();network.shutdownNow();for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null)remote.destroy();setup.destroy();super.onDestroy();}
  @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);handle(i);}
  void handle(Intent i){if(i.getData()!=null&&"e-server".equals(i.getData().getScheme())){String address=i.getData().getQueryParameter("server");new AlertDialog.Builder(this).setTitle("Connect to e-server?").setMessage(address).setPositiveButton("Connect",(d,n)->{try{connect(address);}catch(Exception e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();}}).setNegativeButton("Cancel",null).show();}}
  javax.crypto.SecretKey key()throws Exception{KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);if(!ks.containsAlias("company-session")){KeyGenerator g=KeyGenerator.getInstance("AES","AndroidKeyStore");g.init(new KeyGenParameterSpec.Builder("company-session",KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT).setBlockModes("GCM").setEncryptionPaddings("NoPadding").build());g.generateKey();}return (javax.crypto.SecretKey)ks.getKey("company-session",null);}
@@ -280,7 +309,7 @@ public final class MainActivity extends Activity {
   if(!body.isEmpty()){c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");try(OutputStream o=c.getOutputStream()){o.write(body.getBytes("UTF-8"));}}
   try{int status=c.getResponseCode();InputStream stream=status>=400?c.getErrorStream():c.getInputStream();ByteArrayOutputStream bytes=new ByteArrayOutputStream();if(stream!=null)try(InputStream in=stream){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(bytes.size()+n>2097152)throw new IOException();bytes.write(b,0,n);}}
    String raw=bytes.toString("UTF-8");if(handoff){for(Map.Entry<String,List<String>> h:c.getHeaderFields().entrySet())if("Set-Cookie".equalsIgnoreCase(h.getKey()))for(String cookie:h.getValue())CookieManager.getInstance().setCookie(origin,cookie);CookieManager.getInstance().flush();}
-   if(status>=200&&status<300&&!raw.isEmpty()){try{JSONObject doc=new JSONObject(raw);if(doc.optJSONObject("session")!=null&&doc.getJSONObject("session").has("token")){synchronized(MainActivity.this){if(generation!=authGeneration)throw new IOException("Sign-in cancelled.");saved=doc;token=doc.getJSONObject("session").getString("token");persist();raw=sanitized(doc).toString();}}}catch(JSONException ignored){}}
+   if(status>=200&&status<300&&!raw.isEmpty()){try{JSONObject doc=new JSONObject(raw);if(doc.optJSONObject("session")!=null&&doc.getJSONObject("session").has("token")){synchronized(MainActivity.this){if(generation!=authGeneration)throw new IOException("Sign-in cancelled.");Updater.signingInUntil=0;saved=doc;token=doc.getJSONObject("session").getString("token");persist();raw=sanitized(doc).toString();}}}catch(JSONException ignored){}}
    return new JSONObject().put("status",status).put("body",raw);
   }finally{c.disconnect();}
  }
@@ -291,13 +320,13 @@ public final class MainActivity extends Activity {
    case "freshLaunch":value=freshLaunch&&origin.isEmpty();freshLaunch=false;break;
    case "picture":{String png=ProfilePicture.load(p.getString("url"));value=png==null?JSONObject.NULL:png;break;}
    case "publicAccount":publicAccount=p.optJSONObject("account");value=true;break;
-   case "microsoft":value=microsoft.signIn(MainActivity.this,generation);break;
+   case "microsoft":Updater.signingInUntil=System.currentTimeMillis()+600000;try{value=microsoft.signIn(MainActivity.this,generation);}finally{Updater.signingInUntil=0;}break;
    case "cancelMicrosoft":microsoft.cancel();value=true;break;
    case "clear":synchronized(MainActivity.this){String previous=token;authGeneration++;token="";saved=null;persist();revoke(previous);}runOnUiThread(()->{home();CookieManager.getInstance().removeAllCookies(null);CookieManager.getInstance().flush();});value=true;break;
-   case "cancelAccount":synchronized(MainActivity.this){authGeneration++;}microsoft.cancel();value=true;break;
+   case "cancelAccount":Updater.signingInUntil=0;synchronized(MainActivity.this){authGeneration++;}microsoft.cancel();value=true;break;
    case "probe":{String address=server(p.getString("origin"));HttpURLConnection c=(HttpURLConnection)new URL(address+"/healthz").openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(8000);c.setReadTimeout(8000);c.setRequestProperty("X-Easter-Desktop","e-server/1");try{boolean ok=false;if(c.getResponseCode()==200)try(InputStream in=c.getInputStream()){byte[] b=new byte[64];int length=in.read(b);ok=length>0&&new String(b,0,length,"UTF-8").trim().toLowerCase(Locale.ROOT).startsWith("ok");}value=new JSONObject().put("ok",ok);}finally{c.disconnect();}break;}
    case "connect":connect(p.getString("origin"));value=true;break;
-   case "external":String url=p.getString("url");runOnUiThread(()->external(url));value=true;break;
+   case "external":String url=p.getString("url");Updater.signingInUntil=System.currentTimeMillis()+600000;runOnUiThread(()->external(url));value=true;break;
    default:throw new Exception("This operation is unavailable.");
   }}catch(Exception e){error="The request could not be completed. Check your connection and try again.";android.util.Log.w("EasterAndroid","Native operation failed: "+operation+" ("+e.getClass().getSimpleName()+")");}
    try{JSONObject result=new JSONObject().put("value",value==null?JSONObject.NULL:value).put("error",error==null?JSONObject.NULL:error);String js="window.__nativeReply("+JSONObject.quote(id)+","+result+")";runOnUiThread(()->setup.evaluateJavascript(js,null));}catch(Exception ignored){}
