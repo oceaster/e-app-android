@@ -26,7 +26,7 @@ import java.nio.ByteBuffer;
 public final class MainActivity extends Activity {
  static final String HOME="https://app.easter.local/", API="https://jyjshd22z3.execute-api.us-east-2.amazonaws.com";
  final ExecutorService network=Executors.newFixedThreadPool(4);
- WebView setup,remote; LinearLayout root,bar; String token="",origin=""; JSONObject saved;
+ WebView setup,remote; LinearLayout root; String token="",origin=""; JSONObject saved;
  ValueCallback<Uri[]> files; PermissionRequest media;
  final Map<String,WebSocketClient> sockets=new ConcurrentHashMap<>();
  final MicrosoftSignIn microsoft=new MicrosoftSignIn();
@@ -37,8 +37,6 @@ public final class MainActivity extends Activity {
  final Runnable idleCheck=new Runnable(){public void run(){checkIdle();clock.postDelayed(this,30000);}};
  @Override public void onCreate(Bundle state){super.onCreate(state);getWindow().setStatusBarColor(0xff111113);getWindow().setNavigationBarColor(0xff111113);
   root=new LinearLayout(this);root.setOrientation(1);setContentView(root);
-  bar=new LinearLayout(this);Button home=new Button(this);home.setText("‹ Your e-servers");home.setOnClickListener(v->home());bar.addView(home);
-  Button reload=new Button(this);reload.setText("Reload");reload.setOnClickListener(v->{if(remote!=null)remote.reload();});bar.addView(reload);root.addView(bar);bar.setVisibility(View.GONE);
   setup=web();setup.addJavascriptInterface(new Bridge(),"AndroidHost");root.addView(setup,new LinearLayout.LayoutParams(-1,0,1));
   setup.setWebViewClient(new WebViewClient(){
    @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest r){
@@ -82,21 +80,66 @@ public final class MainActivity extends Activity {
  static String server(String input)throws Exception{URI u=new URI(input.trim());if(!"https".equals(u.getScheme())||u.getHost()==null||u.getUserInfo()!=null||u.getQuery()!=null||u.getFragment()!=null||!(u.getPath().isEmpty()||u.getPath().equals("/")))throw new Exception("Enter the full HTTPS origin of your e-server.");return "https://"+u.getRawAuthority();}
  static boolean sameOrigin(String url,String expected){try{return server(new URI(url).resolve("/").toString()).equals(expected);}catch(Exception e){return false;}}
  void external(String url){try{Uri u=Uri.parse(url);if("https".equals(u.getScheme())&&u.getUserInfo()==null)startActivity(new Intent(Intent.ACTION_VIEW,u));}catch(Exception e){Toast.makeText(this,"No browser could open this link.",Toast.LENGTH_LONG).show();}}
- void connect(String address)throws Exception{String checked=server(address);if(token.isEmpty())throw new Exception("Sign in before choosing an e-server.");runOnUiThread(()->{home();lastInteraction=SystemClock.elapsedRealtime();origin=checked;setup.setVisibility(View.GONE);bar.setVisibility(View.VISIBLE);remote=web();CookieManager.getInstance().setAcceptThirdPartyCookies(remote,false);root.addView(remote,new LinearLayout.LayoutParams(-1,0,1));
+ void connect(String address)throws Exception{String checked=server(address);if(token.isEmpty())throw new Exception("Sign in before choosing an e-server.");runOnUiThread(()->{home();lastInteraction=SystemClock.elapsedRealtime();origin=checked;setup.setVisibility(View.GONE);remote=web();CookieManager.getInstance().setAcceptThirdPartyCookies(remote,false);root.addView(remote,new LinearLayout.LayoutParams(-1,0,1));
   remote.setDownloadListener((url,agent,disposition,mime,length)->{if(!sameOrigin(url,origin)){external(url);return;}downloadUrl=url;Intent choose=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime==null?"application/octet-stream":mime).putExtra(Intent.EXTRA_TITLE,URLUtil.guessFileName(url,disposition,mime));startActivityForResult(choose,43);});
   remote.setWebViewClient(new WebViewClient(){
+   String attemptedPin="";
+   boolean inChrome=false, binding=false;
    @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest r){return intercept(r);}
-   @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){if(sameOrigin(r.getUrl().toString(),origin))return false;if(r.isForMainFrame())external(r.getUrl().toString());return true;}
-   @Override public void onPageFinished(WebView w,String url){if(!sameOrigin(url,origin))return;
-    if(Uri.parse(url).getPath().equals("/desktop/chrome/"))bar.setVisibility(View.GONE);
-    String cookie=CookieManager.getInstance().getCookie(origin);if(pinDeadline!=0&&cookie!=null&&cookie.matches("(?s).*(?:^|;\\s*)sec_session=[^;]+.*")){pinDeadline=0;lastInteraction=SystemClock.elapsedRealtime();}
-    if(publicAccount!=null)w.evaluateJavascript("window.__eappAccount="+publicAccount+";window.dispatchEvent(new CustomEvent('e-app:account',{detail:window.__eappAccount}));",null);
-    // The server's account handoff asks for proof after its own PIN has been accepted.
-    if(Uri.parse(url).getPath().equals("/desktop/auth/company"))bind();
+   @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){if(sameOrigin(r.getUrl().toString(),checked))return false;if(r.isForMainFrame())external(r.getUrl().toString());return true;}
+   @Override public void onPageFinished(WebView view,String url){
+    if(view!=remote||!url.equals(view.getUrl())||!sameOrigin(url,checked))return;
+    String path=Uri.parse(url).getPath();
+    String pin=pinSession(checked);
+    if(pinDeadline!=0&&!pin.isEmpty()){pinDeadline=0;lastInteraction=SystemClock.elapsedRealtime();}
+    if(publicAccount!=null)view.evaluateJavascript("window.__eappAccount="+publicAccount+";window.dispatchEvent(new CustomEvent('e-app:account',{detail:window.__eappAccount}));",null);
+    if("/desktop/chrome/".equals(path)){
+     if(!inChrome)view.clearHistory();
+     inChrome=true;
+     return;
+    }
+    inChrome=false;
+    if("/desktop/auth/company".equals(path)){
+     if(!binding){
+      binding=true;
+      bind(view,checked,()->binding=false);
+     }
+     return;
+    }
+    // The server can already have a binding for the current PIN session, so its
+    // landing page does not always go through Company handoff.
+    if(!pin.isEmpty()&&!pin.equals(attemptedPin)){
+     attemptedPin=pin;
+     view.loadUrl(checked+chromePath(checked));
+    }
    }
-   @Override public void onReceivedError(WebView w,WebResourceRequest r,WebResourceError e){if(r.isForMainFrame())Toast.makeText(MainActivity.this,"The e-server could not be reached. Check your connection or VPN.",Toast.LENGTH_LONG).show();}
-  });remote.loadUrl(origin,Collections.singletonMap("X-Easter-Desktop","e-server/1"));});}
- void bind(){final String current=origin;network.execute(()->{try{JSONObject answer=request(current+"/desktop/auth/company","POST",new JSONObject().put("next","/desktop/chrome/?origin="+Uri.encode(current)).toString(),true);JSONObject body=new JSONObject(answer.getString("body"));if(body.optBoolean("ok")){String next=body.optString("next","/");if(!next.startsWith("/")||next.startsWith("//"))next="/";final String target=current+next;runOnUiThread(()->{if(remote!=null&&origin.equals(current))remote.loadUrl(target);});}}catch(Exception e){runOnUiThread(()->Toast.makeText(this,"Sign in to this e-server to continue.",Toast.LENGTH_LONG).show());}});}
+   @Override public void onReceivedError(WebView w,WebResourceRequest r,WebResourceError e){if(w==remote&&r.isForMainFrame())Toast.makeText(MainActivity.this,"The e-server could not be reached. Check your connection or VPN.",Toast.LENGTH_LONG).show();}
+  });remote.loadUrl(checked,Collections.singletonMap("X-Easter-Desktop","e-server/1"));});}
+ static String pinSession(String address){
+  String cookies=CookieManager.getInstance().getCookie(address);
+  if(cookies!=null)for(String pair:cookies.split(";")){
+   String cookie=pair.trim();
+   if(cookie.startsWith("sec_session="))return cookie.substring("sec_session=".length());
+  }
+  return "";
+ }
+ static String chromePath(String address){return "/desktop/chrome/?origin="+Uri.encode(address);}
+ void bind(WebView view,String address,Runnable finished){
+  network.execute(()->{
+   boolean ok=false;
+   try{
+    JSONObject answer=request(address+"/desktop/auth/company","POST",new JSONObject().put("next",chromePath(address)).toString(),true);
+    ok=new JSONObject(answer.getString("body")).optBoolean("ok");
+   }catch(Exception ignored){}
+   final boolean authorized=ok;
+   runOnUiThread(()->{
+    finished.run();
+    if(view!=remote||!address.equals(origin))return;
+    if(authorized)view.loadUrl(address+chromePath(address));
+    else Toast.makeText(this,"Sign in to this e-server to continue.",Toast.LENGTH_LONG).show();
+   });
+  });
+ }
  WebResourceResponse intercept(WebResourceRequest request){
   String url=request.getUrl().toString();if(!sameOrigin(url,origin)||!request.getMethod().equals("GET"))return null;
   try{
@@ -129,7 +172,7 @@ public final class MainActivity extends Activity {
    @Override public void onError(Exception error){socketEvent(id,"error",JSONObject.NULL);}
   };socket.setConnectionLostTimeout(30);sockets.put(id,socket);socket.connect();
  }
- void home(){for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null){root.removeView(remote);remote.destroy();remote=null;}origin="";pinDeadline=0;bar.setVisibility(View.GONE);setup.setVisibility(View.VISIBLE);}
+ void home(){for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null){root.removeView(remote);remote.destroy();remote=null;}origin="";pinDeadline=0;setup.setVisibility(View.VISIBLE);}
  @Override public void onBackPressed(){if(remote!=null){if(remote.canGoBack())remote.goBack();else home();}else setup.evaluateJavascript("window.eServerSetup.view('servers')",null);}
  @Override protected void onPause(){super.onPause();if(remote!=null)remote.onPause();}
  @Override protected void onResume(){super.onResume();checkIdle();if(remote!=null)remote.onResume();}
