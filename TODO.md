@@ -9,5 +9,3 @@
   and the stale-server-build notice. Ordinary uploads use Android's file picker;
   ordinary downloads use Android's Save document picker. Idle PIN locking and live
   camera publication are implemented but require on-device verification.
-- Add release signing and a signed APK update/release policy. Current artifacts use
-  a local debug key and are development builds.

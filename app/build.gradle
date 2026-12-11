@@ -1,8 +1,17 @@
 plugins { id 'com.android.application' }
+def manifest = new groovy.xml.XmlSlurper().parse(file('src/main/AndroidManifest.xml'))
+    .declareNamespace(android: 'http://schemas.android.com/apk/res/android')
+
 android {
  namespace 'company.easter.android'
  compileSdk 34
- defaultConfig { applicationId 'company.easter.android'; minSdk 28; targetSdk 34; versionCode 1; versionName '0.1.0' }
+ defaultConfig {
+  applicationId 'company.easter.android'
+  minSdk 28
+  targetSdk 34
+  versionCode = manifest.@'android:versionCode'.text().toInteger()
+  versionName = manifest.@'android:versionName'.text()
+ }
  compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
 }
 dependencies {
