@@ -14,11 +14,36 @@ try{
  assert.deepEqual(await page.evaluate(async()=>fetch('/marker').then(r=>r.json())),{marker:'e-server/1'});
  assert.deepEqual(await page.evaluate(()=>new Promise(resolve=>{const xhr=new XMLHttpRequest();xhr.open('GET','/marker');xhr.onload=()=>resolve(JSON.parse(xhr.responseText));xhr.send();})),{marker:'e-server/1'});
  const result=await page.evaluate(async()=>{
-  const s=new WebSocket('wss://fixture.example/_agent-harness/ws');window.__androidDispatch({id:s.id,kind:'open',data:''});s.send('fixture-message');await s._queue;
-  let incoming;s.onmessage=e=>incoming=e.data;window.__androidDispatch({id:s.id,kind:'message',data:'fixture-reply'});
+  const s=new WebSocket('wss://fixture.example/_agent-harness/ws');window.__androidDispatch({origin:location.origin,id:s.id,kind:'open',data:''});s.send('fixture-message');await s._queue;
+  let incoming;s.onmessage=e=>incoming=e.data;window.__androidDispatch({origin:location.origin,id:s.id,kind:'message',data:'fixture-reply'});
   let foreign=false;try{new WebSocket('wss://other.example/socket');}catch(e){foreign=e.name==='SecurityError';}
   s.close();return {incoming,foreign,readyState:s.readyState,operations:prompts.map(p=>p.action),sent:prompts.find(p=>p.action==='socket-send').data};
  });
  assert.equal(result.incoming,'fixture-reply');assert.equal(result.foreign,true);assert.equal(result.sent,'fixture-message');assert.equal(result.readyState,2);assert.deepEqual(result.operations,['socket-open','socket-send','socket-close']);assert.deepEqual(errors,[]);
- console.log('PASS: marked fetch/XHR, socket open/send/receive/close, foreign socket refused, no page exceptions');
+ const server='https://fixture.example';
+ const harness=server+':8443';
+ const injected='<script src="/android.js" data-server-origin="'+server+'" data-harness-origin="'+harness+'"></script>';
+ await page.route(/^https:\/\/fixture\.example(?::8443)?\//,route=>{
+  const url=new URL(route.request().url());
+  if(url.pathname==='/android.js')return route.fulfill({contentType:'application/javascript',body:script});
+  const iframe=url.pathname==='/outer'?'<iframe src="/middle"></iframe>'
+   :url.pathname==='/middle'?'<iframe src="'+harness+'/harness"></iframe>':'';
+  return route.fulfill({contentType:'text/html',body:'<!doctype html>'+injected+iframe});
+ });
+ await page.goto(server+'/outer');
+ const child=page.frames().find(frame=>frame.url()===harness+'/harness');
+ assert.ok(child,'Harness frame mounted on its companion origin');
+ const socketId=await child.evaluate(()=>{
+  const socket=new WebSocket('wss://fixture.example:8443/events.mux');
+  window.received=null;
+  socket.addEventListener('message',event=>window.received=event.data);
+  return socket.id;
+ });
+ await page.evaluate(({id,origin})=>{
+  window.__androidDispatch({id,origin,kind:'open',data:''});
+  window.__androidDispatch({id,origin,kind:'message',data:'Harness ready'});
+ },{id:socketId,origin:harness});
+ await child.waitForFunction(()=>window.received==='Harness ready');
+ assert.deepEqual(errors,[]);
+ console.log('PASS: marked fetch/XHR, socket lifecycle, foreign socket refused, and Harness frames relayed across TLS ports');
 }finally{await browser.close();}

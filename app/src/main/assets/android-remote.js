@@ -1,6 +1,8 @@
 /* Injected before server scripts, on the selected HTTPS origin only. No Company credential. */
 (()=>{'use strict';
- const origin=location.origin,call=p=>prompt('easter-android',JSON.stringify(p))==='true';
+ const origin=location.origin;
+ const {serverOrigin=origin,harnessOrigin=origin}=document.currentScript?.dataset||{};
+ const call=p=>prompt('easter-android',JSON.stringify(p))==='true';
  const fetchOriginal=window.fetch.bind(window);
  window.fetch=(input,init={})=>{const r=new Request(input,init);if(new URL(r.url).origin===origin){const headers=new Headers(r.headers);headers.set('X-Easter-Desktop','e-server/1');return fetchOriginal(new Request(r,{headers}));}return fetchOriginal(r);};
  const open=XMLHttpRequest.prototype.open,send=XMLHttpRequest.prototype.send;
@@ -16,10 +18,15 @@
  }
  for(const [key,value]of Object.entries({CONNECTING:0,OPEN:1,CLOSING:2,CLOSED:3})){AndroidSocket[key]=value;AndroidSocket.prototype[key]=value;}
  window.WebSocket=AndroidSocket;
- window.__androidDispatch=event=>{const socket=active.get(event.id);if(socket){if(event.kind==='open'){socket.readyState=1;socket.protocol=event.data||'';socket._emit(new Event('open'));}else if(event.kind==='message')socket._emit(new MessageEvent('message',{data:event.data,origin}));else if(event.kind==='binary'){const bytes=Uint8Array.from(atob(event.data),c=>c.charCodeAt(0));socket._emit(new MessageEvent('message',{data:socket.binaryType==='arraybuffer'?bytes.buffer:new Blob([bytes]),origin}));}else if(event.kind==='close'){socket.readyState=3;socket._emit(new CloseEvent('close',event.data));active.delete(event.id);}else socket._emit(new Event('error'));}for(let i=0;i<window.frames.length;i++){try{window.frames[i].postMessage({easterAndroidSocket:event},origin);}catch{}}};
- window.addEventListener('message',event=>{if(event.origin===origin&&event.data?.easterAndroidSocket)window.__androidDispatch(event.data.easterAndroidSocket);});
+ window.__androidDispatch=event=>{const socket=event.origin===origin?active.get(event.id):null;if(socket){if(event.kind==='open'){socket.readyState=1;socket.protocol=event.data||'';socket._emit(new Event('open'));}else if(event.kind==='message')socket._emit(new MessageEvent('message',{data:event.data,origin}));else if(event.kind==='binary'){const bytes=Uint8Array.from(atob(event.data),c=>c.charCodeAt(0));socket._emit(new MessageEvent('message',{data:socket.binaryType==='arraybuffer'?bytes.buffer:new Blob([bytes]),origin}));}else if(event.kind==='close'){socket.readyState=3;socket._emit(new CloseEvent('close',event.data));active.delete(event.id);}else socket._emit(new Event('error'));}for(let i=0;i<window.frames.length;i++){
+  const frame=window.frames[i];
+  let recipient=event.origin;
+  try{if(frame.location.origin===origin)recipient=origin;}catch{if(recipient===origin)continue;}
+  frame.postMessage({easterAndroidSocket:event},recipient);
+ }};
+ window.addEventListener('message',event=>{if(event.source===window.parent&&(event.origin===serverOrigin||event.origin===harnessOrigin)&&event.data?.easterAndroidSocket)window.__androidDispatch(event.data.easterAndroidSocket);});
  window.addEventListener('pagehide',()=>{for(const socket of active.values())socket.close();});
- if(window===top){
+ if(window===top&&origin===serverOrigin){
   window.eServerClient={bindSession:()=>new Promise(()=>{}),signOut:async()=>({ok:call({action:'signOut'}),instance:'ended',global:'not_ended'})};
   window.eServerSetup={signOut:()=>call({action:'signOut'})};
   window.eServerChrome={account:()=>call({action:'home'}),servers:()=>call({action:'home'})};
