@@ -1,0 +1,15 @@
+html,
+body.shell-frame {
+  overscroll-behavior: none;
+}
+
+/* Keep scroll damage from the framed page on its own paint surface. */
+#shell-content {
+  contain: paint;
+}
+
+/* Give the shared bar its own compositing layer without changing its box
+   or the containing block of its account and navigation overlays. */
+#shell-bar {
+  will-change: opacity;
+}

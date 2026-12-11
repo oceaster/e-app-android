@@ -93,6 +93,7 @@ public final class MainActivity extends Activity {
  }
  void external(String url){try{Uri u=Uri.parse(url);if("https".equals(u.getScheme())&&u.getUserInfo()==null)startActivity(new Intent(Intent.ACTION_VIEW,u));}catch(Exception e){Toast.makeText(this,"No browser could open this link.",Toast.LENGTH_LONG).show();}}
  void connect(String address)throws Exception{String checked=server(address);if(token.isEmpty())throw new Exception("Sign in before choosing an e-server.");runOnUiThread(()->{home();lastInteraction=SystemClock.elapsedRealtime();origin=checked;setup.setVisibility(View.GONE);remote=web();CookieManager.getInstance().setAcceptThirdPartyCookies(remote,false);root.addView(remote,new LinearLayout.LayoutParams(-1,0,1));
+  remote.setOverScrollMode(View.OVER_SCROLL_NEVER);
   remote.setDownloadListener((url,agent,disposition,mime,length)->{if(!sameOrigin(url,origin)){external(url);return;}downloadUrl=url;Intent choose=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime==null?"application/octet-stream":mime).putExtra(Intent.EXTRA_TITLE,URLUtil.guessFileName(url,disposition,mime));startActivityForResult(choose,43);});
   remote.setWebViewClient(new WebViewClient(){
    String attemptedPin="";
@@ -163,6 +164,8 @@ public final class MainActivity extends Activity {
   if(request.isForMainFrame()&&!sameOrigin(url,address))return empty();
   try{
    if(request.getUrl().getPath().equals("/__eapp_android_native.js"))return new WebResourceResponse("application/javascript","UTF-8",getAssets().open("android-remote.js"));
+   if(request.getUrl().getPath().equals("/__eapp_android_chrome.css")&&sameOrigin(url,address))
+    return new WebResourceResponse("text/css","UTF-8",getAssets().open("android-chrome.css"));
    HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout(29000);
    for(Map.Entry<String,String> h:request.getRequestHeaders().entrySet())if(!h.getKey().equalsIgnoreCase("Accept-Encoding")&&!h.getKey().equalsIgnoreCase("If-None-Match")&&!h.getKey().equalsIgnoreCase("If-Modified-Since"))c.setRequestProperty(h.getKey(),h.getValue());
    c.setRequestProperty("Accept-Encoding","identity");c.setRequestProperty("X-Easter-Desktop","e-server/1");String cookies=CookieManager.getInstance().getCookie(url);if(cookies!=null)c.setRequestProperty("Cookie",cookies);
@@ -170,7 +173,12 @@ public final class MainActivity extends Activity {
    if(status>=300&&status<400){String next=new URI(url).resolve(c.getHeaderField("Location")).toString();c.disconnect();if(request.isForMainFrame()?!sameOrigin(next,address):!remoteOrigin(httpsOrigin(next),address))return empty();String html="<meta http-equiv=\"refresh\" content=\"0;url="+android.text.TextUtils.htmlEncode(next)+"\">";return new WebResourceResponse("text/html","UTF-8",new ByteArrayInputStream(html.getBytes("UTF-8")));}
    String type=c.getContentType();if(type==null)type="application/octet-stream";type=type.split(";")[0];
    InputStream in=status>=400?c.getErrorStream():c.getInputStream();if(in==null)in=new ByteArrayInputStream(new byte[0]);
-   if(type.equals("text/html")){ByteArrayOutputStream bytes=new ByteArrayOutputStream();byte[] buffer=new byte[8192];int n;while((n=in.read(buffer))!=-1){if(bytes.size()+n>8388608)throw new IOException();bytes.write(buffer,0,n);}in.close();c.disconnect();String html=bytes.toString("UTF-8");String nonce="";for(Map.Entry<String,String> h:headers.entrySet())if(h.getKey().equalsIgnoreCase("Content-Security-Policy")){java.util.regex.Matcher match=java.util.regex.Pattern.compile("'nonce-([^']+)'").matcher(h.getValue());if(match.find())nonce=" nonce=\""+android.text.TextUtils.htmlEncode(match.group(1))+"\"";}String script="<script src=\"/__eapp_android_native.js\" data-server-origin=\""+android.text.TextUtils.htmlEncode(address)+"\" data-harness-origin=\""+android.text.TextUtils.htmlEncode(harnessOrigin(address))+"\""+nonce+"></script>";int head=html.indexOf("<head>");html=head>=0?html.substring(0,head+6)+script+html.substring(head+6):script+html;in=new ByteArrayInputStream(html.getBytes("UTF-8"));}
+   if(type.equals("text/html")){ByteArrayOutputStream bytes=new ByteArrayOutputStream();byte[] buffer=new byte[8192];int n;while((n=in.read(buffer))!=-1){if(bytes.size()+n>8388608)throw new IOException();bytes.write(buffer,0,n);}in.close();c.disconnect();String html=bytes.toString("UTF-8");String nonce="";for(Map.Entry<String,String> h:headers.entrySet())if(h.getKey().equalsIgnoreCase("Content-Security-Policy")){java.util.regex.Matcher match=java.util.regex.Pattern.compile("'nonce-([^']+)'").matcher(h.getValue());if(match.find())nonce=" nonce=\""+android.text.TextUtils.htmlEncode(match.group(1))+"\"";}String script="<script src=\"/__eapp_android_native.js\" data-server-origin=\""+android.text.TextUtils.htmlEncode(address)+"\" data-harness-origin=\""+android.text.TextUtils.htmlEncode(harnessOrigin(address))+"\""+nonce+"></script>";int head=html.indexOf("<head>");html=head>=0?html.substring(0,head+6)+script+html.substring(head+6):script+html;if(request.isForMainFrame()&&"/desktop/chrome/".equals(request.getUrl().getPath())){
+    String sheet="<link rel=\"stylesheet\" href=\"/__eapp_android_chrome.css\">";
+    int headEnd=html.indexOf("</head>");
+    if(headEnd>=0)html=html.substring(0,headEnd)+sheet+html.substring(headEnd);
+   }
+   in=new ByteArrayInputStream(html.getBytes("UTF-8"));}
    else {final HttpURLConnection connection=c;in=new FilterInputStream(in){@Override public void close()throws IOException{super.close();connection.disconnect();}};}
    return new WebResourceResponse(type,"UTF-8",status,"Response",headers,in);
   }catch(Exception e){return new WebResourceResponse("text/plain","UTF-8",502,"Unavailable",Collections.emptyMap(),new ByteArrayInputStream("The e-server could not be reached.".getBytes()));}
