@@ -1,0 +1,133 @@
+/* THE SITE'S HEADER, IN THE CLIENT'S OWN WINDOW — geometry only, and every value is the site's.
+ *
+ * Owen, 2026-12-07, verbatim: "the e-app top nav bar while not logged into an e-server does not
+ * look anything like the user button or top nav found on https://easter.company".
+ *
+ * He was right, and the cause was that the row was this app's invention. So the document now
+ * carries the site's own structure (`header.site-header > div.site-header-top > a.wordmark` and
+ * `nav.site-header-tools`, desktop/shell.html) and the site's OWN account-control sheet, vendored
+ * byte for byte at desktop/vendor/launcher/site/account-control.css — the pill's 40px face row,
+ * its `color-mix(in srgb, var(--accent) 31%, transparent)` border, its menu. Nothing here paints
+ * that control: this sheet supplies the header grid the site's styles.css owns, and the two facts
+ * a desktop window needs that a web page does not (it is fixed, and it is the app's row).
+ *
+ * MEASURED, not remembered — the live sheet read on 2026-12-07
+ * (https://easter.company/styles.css):
+ *
+ *   .site-header        height:84px; display:flex; align-items:center;
+ *                       justify-content:space-between; border-bottom:1px solid var(--line);
+ *                       gap:24px        … then, its own later override:
+ *                       flex-direction:column; align-items:stretch; height:auto; gap:10px;
+ *                       padding-block:12px
+ *   .site-header-top    display:flex; align-items:center; justify-content:space-between;
+ *                       gap:24px; width:100%
+ *   .site-header-tools  display:flex; align-items:center; gap:14px; justify-content:flex-end;
+ *                       font-size:12px
+ *   .wordmark           display:flex; align-items:center; gap:10px; text-decoration:none;
+ *                       font-size:17px; font-weight:650; letter-spacing:-.035em
+ *   .wordmark img       width:30px; height:30px; object-fit:contain
+ *   .shell              width:min(1180px, calc(100% - 64px)); margin-inline:auto — the header also
+ *                       CARRIES `.shell`, but styles.css line 31 re-states the box later in the same
+ *                       sheet and wins: min(1120px, calc(100% - 96px)). Measured in a browser on the
+ *                       live page at 1200 wide: the header box is x=48 w=1104. That is the width the
+ *                       rule below keeps, not .shell's.
+ *
+ * The site stacks a wordmark row over a section-nav row; this app has no sections, so it keeps the
+ * first row and nothing else — the same height, the same wordmark, the same tools cluster.
+ *
+ * THE TOKEN BRIDGE ITSELF IS REAL THEME TOKENS, never a colour. Read on 2026-12-08 from
+ * https://easter.company/styles.css line 1, which opens with exactly these six declarations.
+ * WITHOUT THEM THE PILL IS NOT THE SITE'S PILL: its vendored sheet paints the border with
+ * `color-mix(in srgb,var(--accent) 31%,transparent)` and the ink with `var(--gold)` (which the
+ * same sheet maps to `var(--accent)`), and in this window `--accent` was UNDEFINED — so it painted
+ * a transparent border and inherited ink. The light theme needs no second copy: --ec-accent is
+ * re-pointed by launcher-light.css and these six follow it.
+ */
+:root {
+  --bg: var(--ec-bg);
+  --surface: var(--ec-panel);
+  --ink: var(--ec-ink);
+  --muted: var(--ec-muted);
+  --line: var(--ec-line);
+  --accent: var(--ec-accent);
+}
+
+.site-header {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  height: auto;
+  /* AN APP BAR IS THE WINDOW'S EDGE, NOT A PAGE'S COLUMN.
+     The site's header box is `min(1120px, calc(100% - 96px))` inset from a page — correct there and
+     wrong here: in a 680-wide window it drew a floating box with 48px of empty page either side of
+     it, an 84px tall row at 680 (the site's ≤700 rule), and a rule that stopped short of the window
+     edges. Owen, 2026-12-07: "this is extremely ugly and poor work. the end result as viewed inside
+     of e-app is very very bad." He is describing a page header pasted into a window.
+     So the row is full-bleed and compact — the site's own identity, at an application's scale. */
+  width: 100%;
+  margin: 0;
+  min-height: 52px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line);
+  /* A WINDOW'S ROW DOES NOT SCROLL AWAY. The page below it scrolls; this does not. */
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 10;
+  background: var(--bg);
+  color: var(--ink);
+}
+.site-header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+}
+.site-header-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: flex-end;
+  font-size: 12px;
+}
+.wordmark {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-decoration: none;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -.02em;
+  color: var(--ink);
+}
+.wordmark img { width: 22px; height: 22px; object-fit: contain; }
+#app-home:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+/* THE SIGNED-OUT MOOD IS STILL GLASS. Owen, 2026-11-09: "top nav bar should be glassy when no user
+   is signed in". Only the surface changes here. */
+body.account[data-account-state="signed-out"] .site-header {
+  background: color-mix(in srgb, var(--bg) 62%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(1.35);
+  backdrop-filter: blur(18px) saturate(1.35);
+  border-bottom-color: color-mix(in srgb, var(--line) 55%, transparent);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  body.account[data-account-state="signed-out"] .site-header { background: var(--bg); }
+}
+
+/* THE SITE'S PILL BORDER, IN LIGHT TOO — and no colour is written here either.
+   The vendored sheet paints it `color-mix(in srgb,var(--accent) 31%,transparent)`, and that is
+   what easter.company serves in BOTH themes (browser measurement on 2026-12-08: light renders
+   `border 1px color(srgb 0.427 0.310 0.847 / 0.31)`). The launcher's own light adapter —
+   desktop/vendor/launcher/theme/launcher-light.css:247 — turns that same border into the SOLID
+   `--gold`, because the launcher's pill sits on its own five-link bar and needed to stay visible
+   there. This window is the site's header, so the site's 31% mix is restored; the selector is the
+   document's own id because the adapter's `html[data-easter-theme="light"].web-mode …` outranks the
+   sheet's class rule, and this must outrank the adapter. */
+#account-pill .web-account-nav { border-color: color-mix(in srgb, var(--accent) 31%, transparent); }
+
+/* The skip link lands under the row it skips. */
+body.account .account-skip:focus { inset-block-start: var(--app-header-bottom, 72px); }

@@ -1,0 +1,157 @@
+/* Shared account UI: one frame, one control family, content-specific layouts.
+   Theme and accent come from the host. All web and desktop copies are generated. */
+:is(.account-dialog,.account-panel,.desktop-profile-menu){
+ --ac-surface:var(--ec-panel,var(--app-panel,Canvas));--ac-ink:var(--ec-ink,var(--ink,CanvasText));
+ --ac-muted:var(--app-muted,var(--ec-muted));--ac-line:var(--app-border,var(--ec-line));
+ --ac-accent:var(--app-gold,var(--ec-accent));--ac-on-accent:var(--ec-on-accent,var(--ac-surface));
+ --ac-field:color-mix(in srgb,var(--ac-ink) 3%,var(--ac-surface));
+ --ac-hover:color-mix(in srgb,var(--ac-accent) 8%,var(--ac-surface));
+ --ac-danger:var(--ec-danger,var(--ac-ink));--ac-radius:12px;--ac-padding:28px;
+ box-sizing:border-box;color:var(--ac-ink);color-scheme:var(--ec-color-scheme);font:14px/1.55 Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+}
+:is(.account-dialog,.account-panel,.desktop-profile-menu) *,
+:is(.account-dialog,.account-panel,.desktop-profile-menu) *::before,
+:is(.account-dialog,.account-panel,.desktop-profile-menu) *::after{box-sizing:border-box}
+:is(.account-dialog,.account-panel,.desktop-profile-menu) [hidden]{display:none!important}
+/* Every account modal uses the same header, scrolling body and optional footer. */
+dialog.account-dialog{
+ --ac-width:600px;--ac-inline-gap:40px;--ac-block-gap:48px;
+ --ac-accent:var(--ec-accent-action,var(--app-gold,Highlight));
+ --ac-muted:var(--ec-muted-panel,var(--ec-muted));
+ --ac-line:var(--ec-line,var(--app-border));
+ position:fixed;inset:0;margin:auto;
+ inline-size:min(var(--ac-width),calc(100vw - var(--ac-inline-gap)));
+ max-inline-size:none;max-block-size:calc(100dvh - var(--ac-block-gap));
+ padding:0;border:0;border-radius:20px;background:var(--ac-surface);
+ box-shadow:0 24px 80px var(--ec-shadow-color,#0005);overflow:hidden;
+}
+dialog.account-dialog[data-layout="compact"]{--ac-width:520px}
+dialog.account-dialog::backdrop{background:var(--modal-scrim,var(--ec-scrim));backdrop-filter:blur(var(--modal-blur,var(--ec-scrim-blur)))}
+.account-dialog-shell{display:flex;flex-direction:column;max-block-size:inherit;min-block-size:0;min-inline-size:0}
+.account-dialog-header{flex:none;display:flex;align-items:flex-start;justify-content:space-between;gap:20px;padding:24px var(--ac-padding);border-bottom:1px solid var(--ac-line)}
+.account-dialog-heading{min-width:0}
+.account-dialog :is(.account-dialog-eyebrow,.company-step),.account-panel .account-overline{margin:0 0 8px;color:var(--ac-accent);font-size:10px;font-weight:650;line-height:1.4;letter-spacing:.13em;text-transform:uppercase}
+.account-dialog h2.account-dialog-title,.account-panel .account-heading{margin:0;color:var(--ac-ink);font:650 25px/1.25 Inter,ui-sans-serif,system-ui,sans-serif;letter-spacing:-.035em;text-wrap:balance}
+.account-dialog-title:focus{outline:none}
+.account-dialog .account-dialog-description{margin:7px 0 0;color:var(--ac-muted);font-size:13px;line-height:1.6}
+.account-dialog-body{flex:1 1 auto;min-block-size:0;min-inline-size:0;overflow:auto;overscroll-behavior:contain;padding:24px var(--ac-padding);scrollbar-gutter:stable both-edges;scrollbar-width:thin;scrollbar-color:var(--ec-scrollbar-thumb,var(--ac-line)) var(--ac-surface)}
+.account-dialog-footer{flex:none;padding:18px var(--ac-padding);border-top:1px solid var(--ac-line);background:var(--ac-field)}
+/* Fields, actions and focus are shared by dialogs and standalone sign-in. */
+:is(.account-dialog,.account-panel) button{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:44px;margin:0;padding:11px 16px;border:1px solid var(--ac-line);border-radius:var(--ac-radius);background:var(--ac-field);color:var(--ac-ink);font:600 13px/1.4 Inter,ui-sans-serif,system-ui,sans-serif;text-align:center;cursor:pointer;transition:background-color .15s ease,border-color .15s ease,color .15s ease}
+:is(.account-dialog,.account-panel) button:hover:not(:disabled){background:var(--ac-hover);border-color:color-mix(in srgb,var(--ac-accent) 55%,var(--ac-line))}
+:is(.account-dialog,.account-panel) button:disabled{opacity:.5;cursor:default}
+:is(.account-dialog,.account-panel) :is(button,input,select,a):focus-visible{outline:2px solid var(--ac-accent);outline-offset:3px}
+:is(.account-dialog,.account-panel) :is(.company-submit,.es-primary){background:var(--ac-accent);border-color:var(--ac-accent);color:var(--ac-on-accent)}
+:is(.account-dialog,.account-panel) :is(.company-submit,.es-primary):hover:not(:disabled){background:color-mix(in srgb,var(--ac-accent) 90%,var(--ac-surface));border-color:var(--ac-accent)}
+.account-dialog button.account-dialog-close{position:static;flex:0 0 44px;width:44px;min-height:44px;height:44px;padding:0;border-color:transparent;border-radius:12px;background:transparent;color:var(--ac-muted);font-size:25px;font-weight:400;line-height:1}
+.account-dialog button.account-dialog-close:hover:not(:disabled){background:var(--ac-hover);border-color:transparent;color:var(--ac-ink)}
+:is(.account-dialog,.account-panel) label{display:block;margin:0;color:var(--ac-ink);font-size:12px;line-height:1.5;font-weight:550}
+:is(.account-dialog,.account-panel) :is(input:not([type=checkbox]):not([type=radio]),select){display:block;width:100%;min-width:0;min-height:44px;margin:7px 0 0;padding:11px 13px;border:1px solid var(--ac-line);border-radius:var(--ac-radius);background:var(--ac-field);color:var(--ac-ink);font:14px/1.5 Inter,ui-sans-serif,system-ui,sans-serif;box-shadow:none}
+:is(.account-dialog,.account-panel) input::placeholder{color:var(--ac-muted);opacity:.75}
+:is(.account-dialog,.account-panel) :is(input[type=checkbox],input[type=radio]){width:16px;height:16px;margin:0;accent-color:var(--ac-accent);flex:none}
+:is(.account-dialog,.account-panel) form{display:grid;gap:16px;margin:0}
+.account-dialog :is(p,li,dt,dd){font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+.account-dialog p{margin:0 0 16px;color:var(--ac-muted)}
+.account-dialog h3{margin:0 0 8px;color:var(--ac-ink);font-size:14px;line-height:1.45;font-weight:650}
+.account-dialog :is(.company-section-note,.es-help,.es-secondary){margin:0 0 14px;color:var(--ac-muted);font-size:12px;line-height:1.65}
+.account-dialog fieldset{min-width:0;margin:0;padding:0;border:0}
+.account-dialog legend{margin:0 0 8px;padding:0;color:var(--ac-ink);font-size:14px;font-weight:650}
+.account-dialog :is(.account-section,.es-body>section){margin:0;padding:0 0 24px;border-bottom:1px solid var(--ac-line)}
+.account-dialog :is(.account-section,.es-body>section)+:is(.account-section,section){padding-top:24px}
+.account-dialog :is(.account-section,.es-body>section):last-of-type{padding-bottom:0;border-bottom:0}
+/* Provider choices and the direct account form are one reusable panel. */
+.company-signin{display:grid;gap:16px}
+.company-provider-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.company-provider-grid :is(.company-microsoft,.company-provider){width:100%;min-height:46px;padding-inline:10px;font-size:12px}
+:is(.account-dialog,.account-panel) .company-provider-note{margin:0;color:var(--ac-muted);font-size:12px;line-height:1.65}
+.company-signin-divider{display:flex;align-items:center;gap:12px;margin:4px 0!important;color:var(--ac-muted);font-size:11px!important;white-space:nowrap}
+.company-signin-divider::before,.company-signin-divider::after{content:"";flex:1;border-top:1px solid var(--ac-line)}
+.company-signin form>.company-submit{width:100%}
+:is(.account-dialog,.account-panel) .company-no-reset{margin:0;color:var(--ac-muted);font-size:11px;line-height:1.7}
+.company-recovery{color:var(--ac-muted);font-size:12px}
+.company-recovery summary{cursor:pointer;list-style:none;text-align:center;text-decoration:underline;text-underline-offset:3px}
+.company-recovery summary:focus-visible{outline:2px solid var(--ac-accent);outline-offset:3px;border-radius:4px}
+.company-recovery summary::-webkit-details-marker{display:none}
+.company-recovery[open] summary{margin-bottom:10px}
+.account-dialog .company-show{display:flex;align-items:center;gap:9px;color:var(--ac-muted);font-size:12px}
+.account-dialog .company-username{color:var(--ac-ink);font-weight:600}
+/* Content arrangements sit on the shared section and form primitives. */
+.account-dialog [data-name-form]{grid-template-columns:minmax(0,1fr) auto;align-items:end}
+.account-dialog .company-picture-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.account-dialog [data-password-form]{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.account-dialog [data-password-form]>.company-submit{grid-column:1/-1;justify-self:start}
+.company-provider-links{display:grid;gap:12px}
+.company-provider-link{padding:16px;border:1px solid var(--ac-line);border-radius:var(--ac-radius);background:var(--ac-field)}
+.company-provider-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 14px}
+.company-provider-name{color:var(--ac-ink);font-size:13px;font-weight:650}
+.company-provider-status{flex:none;padding:3px 9px;border-radius:999px;background:color-mix(in srgb,var(--ec-success,var(--ac-accent)) 10%,var(--ac-surface));color:var(--ec-success,var(--ac-accent));font-size:10px;font-weight:650}
+.company-provider-head button{flex:none;min-height:36px;padding:8px 13px;font-size:12px}
+.company-provider-details{display:grid;gap:5px;margin-top:10px;padding-top:10px;border-top:1px solid var(--ac-line)}
+.account-dialog .company-provider-detail{margin:0;font-size:12px;overflow-wrap:anywhere}
+.company-provider-detail-label{color:var(--ac-muted)}.company-provider-detail-value{color:var(--ac-ink)}
+.company-emails{display:grid;gap:10px}
+.account-dialog .company-email{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-areas:"mark address" "mark meta";align-items:center;gap:3px 12px;margin:0;padding:14px;border:1px solid var(--ac-line);border-radius:var(--ac-radius);background:var(--ac-field);cursor:pointer}
+.account-dialog .company-email:has(input:checked){border-color:var(--ac-accent);background:var(--ac-hover)}
+.account-dialog .company-email input{grid-area:mark}.company-email-address{grid-area:address;color:var(--ac-ink);overflow-wrap:anywhere}.company-email-meta{grid-area:meta;color:var(--ac-muted);font-size:11px}
+.company-email-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:20px}
+.account-dialog :is(.company-error,.company-status){margin:16px 0 0;font-size:12px}
+.account-dialog .company-error,.account-panel .account-error{padding:12px 14px;border:1px solid color-mix(in srgb,var(--ac-danger) 30%,var(--ac-line));border-radius:var(--ac-radius);background:color-mix(in srgb,var(--ac-danger) 6%,var(--ac-surface));color:var(--ac-danger)}
+.account-dialog .company-error p,.account-panel .account-error p{margin:0;color:inherit}
+.account-dialog .company-error p+p,.account-panel .account-error p+p{margin-top:8px}
+.account-dialog .company-status:empty{display:none}.account-dialog .company-status{color:var(--ac-accent)}
+.account-dialog-footer :is(.company-error,.company-status){margin:0}
+.account-dialog-footer .company-error{border:0;padding:0;background:transparent}
+.account-dialog-footer .company-error:not([hidden])+.company-status:not(:empty){margin-top:8px}
+/* Settings-specific choices; frame, typography and controls above are unchanged. */
+.web-user-settings{--es-surface:var(--ac-surface);--es-border:var(--ac-line);--es-text:var(--ac-ink);--es-muted:var(--ac-muted);--es-accent:var(--ac-accent)}
+.web-user-settings .es-wide{display:flex;justify-content:space-between;gap:14px;width:100%;text-align:left}
+.es-choice{display:flex;flex-direction:column;min-width:0;gap:2px}.es-chevron{flex:none;color:var(--ac-muted)}
+.es-picker{padding-top:16px}.es-picker-label{margin-top:12px!important}
+.es-segments{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;border:1px solid var(--ac-line);border-radius:var(--ac-radius);background:var(--ac-field)}
+.account-dialog .es-segments label{position:relative;display:grid;place-items:center;min-height:40px;padding:8px;border-radius:8px;color:var(--ac-muted);text-align:center;cursor:pointer}
+.account-dialog .es-segments label:has(input:checked){background:var(--ac-surface);color:var(--ac-accent);box-shadow:0 1px 5px var(--ec-shadow-color,#0002);font-weight:650}
+.es-segments label:has(input:focus-visible){outline:2px solid var(--ac-accent);outline-offset:2px}
+.account-dialog .es-segments input{position:absolute;width:1px;height:1px;opacity:0}
+.es-chat-row{display:grid;grid-template-columns:130px minmax(0,1fr);gap:14px;align-items:center;margin-top:10px}
+.account-dialog .es-chat-row select{margin:0}
+.account-dialog kbd{justify-self:start;padding:5px 8px;border:1px solid var(--ac-line);border-radius:6px;background:var(--ac-field);color:var(--ac-muted);font:12px/1.5 ui-monospace,monospace}
+.es-editor{display:flex;align-items:center;justify-content:space-between;gap:18px}.es-editor .es-help:last-child{margin:0}.es-badge{margin-left:6px;font-size:11px;color:var(--ac-muted)}
+.web-user-settings .es-switch{flex:0 0 44px;position:relative;display:block;appearance:none;width:44px;min-width:44px;height:44px;min-height:44px;padding:0;border:0;border-radius:999px;background:transparent}
+.web-user-settings .es-switch:hover:not(:disabled){background:transparent}
+.web-user-settings .es-switch::before{content:"";position:absolute;top:50%;left:0;width:44px;height:24px;transform:translateY(-50%);border:1px solid var(--ac-line);border-radius:999px;background:var(--ac-field);transition:background-color .16s ease,border-color .16s ease}
+.web-user-settings .es-switch::after{content:"";position:absolute;top:50%;left:4px;width:16px;height:16px;transform:translateY(-50%);border-radius:50%;background:var(--ac-muted);transition:transform .16s ease,background-color .16s ease}
+.web-user-settings .es-switch[aria-checked="true"]::before{border-color:var(--ac-accent);background:var(--ac-accent)}
+.web-user-settings .es-switch[aria-checked="true"]::after{transform:translate(20px,-50%);background:var(--ac-on-accent)}
+.account-dialog .es-status{display:flex;align-items:center;gap:8px;margin:0;color:var(--ac-muted);font-size:12px}
+.es-mark{flex:none;display:grid;place-items:center;width:16px;height:16px;border:1px solid currentColor;border-radius:50%;font-size:10px;line-height:1}
+.es-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:14px}.es-attend .es-actions button{outline:2px solid var(--ac-accent);outline-offset:3px}
+.web-settings-announce{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+/* Menu and inline feedback use the same palette. */
+.desktop-profile-menu{position:fixed;inset:auto;margin:0;min-width:200px;max-width:min(280px,calc(100vw - 24px));max-height:calc(100dvh - 90px);overflow:auto;padding:6px;border:1px solid var(--ac-line);border-radius:14px;background:var(--ac-surface);box-shadow:0 12px 40px var(--ec-shadow-color,#0004);font-size:13px}
+.web-account-identity{display:flex;flex-direction:column;gap:3px;min-width:0;padding:12px}.web-account-identity-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:650}.web-account-identity-username{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ac-muted);font-size:12px}
+.web-account-menu-rule{margin:4px 6px;border:0;border-top:1px solid var(--ac-line)}
+.desktop-profile-menu button{display:block;width:100%;margin:2px 0 0;padding:10px 12px;border:0;border-radius:9px;background:transparent;color:var(--ac-ink);font:inherit;text-align:left;cursor:pointer}
+.desktop-profile-menu button:hover,.desktop-profile-menu button:focus-visible{background:var(--ac-hover);outline:none}
+.wait-feedback{display:flex;align-items:flex-start;gap:9px;color:var(--app-muted,var(--ec-muted));font:12px/1.6 system-ui,sans-serif;overflow-wrap:anywhere}.wait-feedback[hidden]{display:none!important}
+.wait-feedback-mark{flex:none;width:13px;height:13px;margin-top:3px;border:1.5px solid color-mix(in srgb,var(--app-gold,var(--ec-accent)) 25%,transparent);border-top-color:var(--app-gold,var(--ec-accent));border-radius:50%;animation:account-wait-spin 1.3s linear infinite}
+.wait-feedback small{display:block;margin-top:4px;font-size:11px}
+@keyframes account-wait-spin{to{transform:rotate(360deg)}}
+@keyframes account-dialog-enter{from{opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:no-preference){.account-dialog[open]{animation:account-dialog-enter .16s ease-out}.account-dialog[open]::backdrop{animation:account-dialog-enter .16s ease-out}}
+@media(max-width:540px){
+ :is(.account-dialog,.account-panel){--ac-padding:20px}
+ dialog.account-dialog{--ac-inline-gap:24px;--ac-block-gap:24px;border-radius:16px}
+ .account-dialog-header{padding-block:20px;gap:12px}
+ .account-dialog h2.account-dialog-title,.account-panel .account-heading{font-size:23px}
+ .account-dialog [data-name-form],.account-dialog [data-password-form]{grid-template-columns:1fr}
+ .account-dialog [data-password-form]>.company-submit{width:100%}
+ .es-chat-row{grid-template-columns:104px minmax(0,1fr);gap:10px}.es-actions{display:grid;grid-template-columns:1fr 1fr}
+}
+@media(max-height:640px){
+ dialog.account-dialog{--ac-block-gap:24px}
+ .account-dialog-header,.account-dialog-body{padding-block:16px}
+ .account-dialog-footer{padding-block:12px}
+}
+@media(max-width:380px){.company-provider-grid{grid-template-columns:1fr}.company-signin-divider{white-space:normal;text-align:center}}
+@media(max-width:340px){.es-actions{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.account-dialog,.account-dialog *,.account-panel *,.wait-feedback-mark{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

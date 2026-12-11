@@ -1,0 +1,75 @@
+import {AccountClient,companySession,publicAccount,API_ORIGIN} from './vendor/account-ui/account-client.mjs';
+import {CompanyAccount} from './company.mjs';
+import {Connections} from './connections.mjs';
+import {Instances} from './instances.mjs';
+import {serverOrigin} from './android-security.mjs';
+const client=new AccountClient({client:'e-app-android/0.1.0'});
+let notify=()=>{},account,connections,instances;
+let pollDeadline=0,lastRefresh=0;
+let state={version:'0.1.0 Android',phase:'setup',view:'servers',theme:'system',servers:{state:'idle',rows:[]},instances:{state:'idle',rows:[],available:true},plans:{loaded:false,rows:[]}};
+const publish=()=>{Object.assign(state,account.view());void nativeCall('publicAccount',{account:state.account}).catch(()=>{});notify({...state});return {...state};};
+const credential=()=>account.credential();
+async function refresh(){
+ if(!account.authorized())return publish();
+ lastRefresh=Date.now();
+ state.servers={...state.servers,state:'loading'};state.instances={...state.instances,state:'loading'};publish();
+ await Promise.all([connections.list().then(v=>state.servers={state:'ready',rows:v.connections}).catch(e=>state.servers={state:'error',rows:[],error:e.message}),instances.list().then(v=>state.instances={state:'ready',available:true,rows:v.instances}).catch(e=>state.instances={state:'error',available:e.code!=='instances_unavailable',rows:[],error:e.message})]);return publish();
+}
+async function refreshTheme(){if(account.authorized())try{const result=await client.settings(credential());state.theme=result.settings?.theme||'system';}catch{}return publish();}
+async function provider(name,signal){
+ if(!['google','discord','steam'].includes(name))throw Error('Microsoft sign-in is not available in this Android build yet. Use your Company password or another linked provider.');
+ const bytes=crypto.getRandomValues(new Uint8Array(32));const verifier=btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+ const flow=await client.attempt('/v2/accounts/providers/start',{method:'POST',signal,body:{provider:name,verifier,client:client.client}});
+ const url=new URL(flow.url);const expected={google:'https://accounts.google.com/o/oauth2/v2/auth',discord:'https://discord.com/oauth2/authorize',steam:'https://steamcommunity.com/openid/login'};
+ if(url.origin+url.pathname!==expected[name]||!/^[-_a-zA-Z0-9]{43}$/.test(flow.flow))throw Error('The sign-in address is invalid.');
+ await nativeCall('external',{url:url.href});const end=Date.now()+Math.min(Number(flow.expiresIn)||600,600)*1000;
+ while(Date.now()<end){if(signal.aborted)throw Error('Sign-in cancelled.');await new Promise(r=>setTimeout(r,2000));const result=await client.attempt('/v2/accounts/providers/finish',{method:'POST',signal,body:{flow:flow.flow,verifier,client:client.client}});if(!result.pending)return client.signed(result);}
+ throw Error('Sign-in expired. Try again.');
+}
+export async function init(changed){
+ notify=changed;
+ account=new CompanyAccount({client,toSession:companySession,publicAccount,file:'native',vault:{writeEncrypted:async()=>true,readEncrypted:async()=>{const s=await nativeCall('restore');return s?companySession(client.signed(s)):null;},remove:async()=>nativeCall('clear')},changed:()=>publish(),provider:(name,signal)=>provider(name,signal),microsoft:async signal=>{const cancel=()=>nativeCall('cancelMicrosoft');signal.addEventListener('abort',cancel,{once:true});try{return client.signed(await nativeCall('microsoft'));}finally{signal.removeEventListener('abort',cancel);}}});
+ connections=new Connections({origin:API_ORIGIN,credential});instances=new Instances({origin:API_ORIGIN,credential});
+ publish();await account.restore();if(account.authorized())await refresh();
+ window.addEventListener('focus',()=>{if(account.authorized()&&Date.now()-lastRefresh>10000)void refresh();});
+ setInterval(()=>{if(account.authorized()&&Date.now()<pollDeadline&&state.instances.rows.some(row=>row.state==='pending'))void refresh();},15000);
+}
+async function plans(){try{const p=await instances.plans();state.plans={...p,loaded:true,rows:p.plans};}catch(e){state.plans={loaded:true,rows:[],error:e.message};}return publish();}
+async function accountRequest(method,...args){
+ const token=credential();let value;
+ switch(method){
+ case 'emails':return client.emails(token);
+ case 'selectEmail':value=await client.selectLoginEmail(token,args[0]);break;
+ case 'settings':value=await client.settings(token);break;
+ case 'saveSettings':value=await client.saveSettings(token,args[0],args[1]);state.theme=value.settings?.theme||'system';publish();break;
+ case 'languages':return client.settingsLanguages();
+ case 'profile':account.session.account=await client.updateProfile(token,args[0]);publish();break;
+ case 'password':await account.run(()=>client.setPassword(token,args[0],true));break;
+ case 'link':await account.signIn(args[0]);break;
+ default:throw Error('This account action is unavailable.');
+ }return {ok:true,value};
+}
+export async function call(name,...args){
+ switch(name){
+ case 'state':return publish();case 'themeRefresh':return refreshTheme();
+ case 'login':await account.login(...args);return refresh();
+ case 'finish':await account.finish(...args);return refresh();
+ case 'provider':await account.signIn(args[0]);return refresh();
+ case 'providers':return client.providers();case 'checkUsername':return client.usernameAvailable(args[0]);
+ case 'cancelAccount':account.cancel();await nativeCall('cancelAccount');return publish();
+ case 'signOut':await account.signOut();state.servers={state:'idle',rows:[]};state.instances={state:'idle',rows:[]};return publish();
+ case 'view':state.view=args[0];if(state.view==='create')await plans();return publish();
+ case 'refresh':case 'instances':case 'retry':return refresh();case 'plans':return plans();
+ case 'connect':account.require();return nativeCall('connect',{origin:args[0]});
+ case 'backToServers':return call('view','servers');
+ case 'addServer':{const origin=serverOrigin(args[0].origin);const found=await nativeCall('probe',{origin});if(!found.ok)throw Error('No e-server answered at that address.');const row=await connections.add({...args[0],origin});await refresh();return {ok:true,row};}
+ case 'removeServer':if(!confirm('Remove '+(args[1]||'this e-server')+' from your list?'))return {ok:false};await connections.remove(args[0]);return refresh();
+ case 'createInstance':{const result=await instances.create(args[0]);pollDeadline=Date.now()+600000;if(result.checkout)await nativeCall('external',{url:result.checkout});await refresh();return {ok:true,...result};}
+ case 'renameInstance':{const instance=await instances.rename(...args);await refresh();return {ok:true,instance};}
+ case 'changePlan':{const instance=await instances.changePlan(...args);await refresh();return {ok:true,instance};}
+ case 'deleteInstance':if(!confirm('Delete this e-server and cancel its plan at the end of the paid period?'))return {ok:false};await instances.remove(args[0]);await refresh();return {ok:true};
+ case 'leaveInstance':if(!confirm('Leave this e-server and remove your records on it?'))return {ok:false};await instances.leave(args[0]);await refresh();return {ok:true};
+ case 'accountRequest':return accountRequest(...args);
+ default:throw Error('This action is unavailable in this Android build.');
+ }
+}

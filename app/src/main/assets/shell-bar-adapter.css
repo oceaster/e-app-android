@@ -1,0 +1,90 @@
+/* THE HOST'S HALF OF DIANA'S BAR — and the only file in this document allowed to differ from her
+ * handoff.
+ *
+ * desktop/vendor/launcher/theme/shell-frame.css is /home/diana/Documents/handoff/surface-pass/
+ * shell-frame.css, byte for byte (`cmp` clean, held by tests/shell-bar.test.cjs). Her sheet owns the
+ * geometry: one 56px row, 12px side padding, 32px controls, the 52x32 account pill at x=12 y=12, and
+ * `body.shell-frame` as a 56px/1fr grid. What it cannot own is what is true only of THIS document,
+ * and that is all this file is:
+ *
+ * 1. THE BAR IS THE DOCUMENT'S FIRST ROW. Owen, 2026-11-09: "the login screen on the website is
+ *    very good ... use the same thing since it already exists and works and is approved." So the
+ *    body IS the site's account page again (`class="account"`, desktop/vendor/launcher/account/
+ *    account.css), and this file supplies the one thing that page has never needed: a row above it.
+ *    Four declarations, taken from Diana's sheet, restated here because her selector is
+ *    `body.shell-frame` — and that class on this body would ALSO repaint the page's ground and type
+ *    (`background:var(--sf-surface)`), which is exactly the re-dressing the owner rejected. Her
+ *    tokens (`--sf-bar`, `--sf-zero`) are read, never redeclared.
+ * 2. THE PAGE'S OWN GROUND IS NOT PAINTED OVER — there is no element between the body and the card
+ *    any more, so nothing can: `.account`'s background, its light-mode override and its tokens all
+ *    apply to the same elements they apply to on the site.
+ * 3. THE PAGE SCROLLS IN ITS OWN ROW. `main.account-main` keeps every rule account.css gives it
+ *    (padding, the 520px card, `flex:1 0 auto`) and gains only the row's own scrolling; the footer
+ *    closes the grid. Without this the card would be pushed under the bar by the page's own
+ *    100dvh floor, which belonged to a document with nothing above it.
+ * 4. THE SKIP LINK STAYS UNDER THE BAR, and THE FACE INSIDE HER PILL SLOT is painted here because
+ *    its rules live in the launcher site's web.css, which this app does not vendor: the existing
+ *    account control's INNER identity markup is copied into her slot (`.web-account-face` holding
+ *    `.web-account-initial` and `.web-account-picture`), values copied from site/web.css:25-35. The
+ *    mark tile — no account, nothing to show a face of — is this app's own icon.
+ */
+body.account {
+  display: grid;
+  /* THE FIRST ROW IS THE BAR'S OWN HEIGHT, NOT ONE OF DIANA'S NUMBERS. It was `var(--sf-bar)` — her
+     fixed 56px row — and that was right while this document painted HER 56px bar. It paints the
+     SITE's header now (desktop/app-bar.css): 84px at and below 700 wide, 56px above, and 40px of
+     pill signed in against 37px signed out. Measured 2026-12-08 in a browser with the new row in
+     place and the old grid: `body` still resolved to `56px 681px 36px`, so the page's first 28px
+     sat UNDER the bar and the footer was pushed out of the window at 360x500. `auto` is the row
+     that can never disagree with the row above it, and it is also the honest one: this adapter
+     holds no geometry of its own, and the bar's height is the site's business. */
+  grid-template-rows: auto minmax(var(--sf-zero), 1fr) auto;
+  height: 100dvh;
+  overflow: hidden;
+}
+body.account > main.account-main {
+  min-height: var(--sf-zero);
+  overflow: auto;
+}
+
+
+/* THE ROW ITSELF MOVED. desktop/app-bar.css owns the bar's geometry, its controls and the
+   signed-out glass now (Owen, 2026-12-07: one fixed bar, the app's mark left, the site's account
+   control right); this sheet keeps what it also owned and still owns: the page grid below the row
+   (body.account's three rows and the page's own scrolling), the skip link, and the account
+   control's paint. Nothing here paints .sf-bar, because this document no longer has one. */
+
+/* THE FACE, copied from the launcher's own control (site/web.css, three-step precedence:
+   picture, then the head cropped from the Minecraft skin, then the teal letter tile). */
+.sf-account .web-account-face {
+  position: relative; flex: none; display: grid; place-items: center;
+  width: var(--sf-target); height: var(--sf-target);
+  border-radius: 4px; overflow: hidden;
+  background: #536b66; color: #eedbb2;
+  font-size: 20px; font-weight: 700; line-height: 1; text-transform: uppercase;
+}
+.sf-account .web-account-face-mark { background: #536b66 url(icon.png) center/76% no-repeat; }
+.sf-account .web-account-face.has-picture .web-account-initial { visibility: hidden; }
+.sf-account .web-account-face.has-picture.web-account-face-mark { background-image: none; }
+.sf-account .web-account-picture { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.sf-account .web-account-picture.web-account-head { image-rendering: pixelated; }
+
+/* THE ACCOUNT CONTROL IS THE SITE'S NOW. This file used to paint a 52x32 pill of its own here
+   (#account-pill and every rule under it) because the client could not link a sheet it did not
+   host. It hosts one now — desktop/vendor/launcher/site/account-control.css is easter.company's
+   served sheet, byte for byte — so those rules are deleted rather than left to compete with it.
+   Owen, 2026-12-07: the row must look like the site's header, and a second author of the pill's
+   paint is how it stopped looking like it.
+
+   What stays in this file is what no site sheet owns: the page grid below the row (body.account's
+   three rows and the page's own scrolling) and the skip link. */
+body.account {
+  --app-panel: var(--account-panel);
+  --app-border: var(--account-line);
+  --ink: var(--account-ink);
+  --app-muted: var(--account-muted);
+  --app-gold: var(--account-gold);
+  --shadow: var(--ec-shadow-color, rgba(0,0,0,.53));
+}
+#account-pill { display: inline-flex; }
+#account-menu { z-index: 20; }

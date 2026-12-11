@@ -1,0 +1,24 @@
+name: Android APK
+on: [push, pull_request, workflow_dispatch]
+jobs:
+ build:
+  runs-on: ubuntu-latest
+  steps:
+   - uses: actions/checkout@v4
+   - uses: actions/setup-java@v4
+     with: {distribution: temurin, java-version: '17'}
+   - uses: android-actions/setup-android@v3
+   - run: sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
+   - run: bash scripts/fetch-deps.sh
+   - run: bash scripts/build.sh
+   - uses: actions/setup-node@v4
+     with: {node-version: '22'}
+   - run: npm ci
+   - run: npx playwright install --with-deps chromium
+   - run: npm test
+   - uses: actions/upload-artifact@v4
+     with:
+      name: e-app-android-debug
+      path: |
+       build/e-app-debug.apk
+       build/android-*.png

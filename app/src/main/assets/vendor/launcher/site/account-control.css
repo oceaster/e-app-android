@@ -1,0 +1,32 @@
+/* Corporate host adapter. Shared account surfaces and controls are owned by
+   launcher.easter.company/account-control.css; this file owns the header pill. */
+:root{--modal-scrim:var(--ec-scrim);--modal-blur:var(--ec-scrim-blur)}
+.web-mode{
+ --gold:var(--accent);
+ --app-panel:var(--ec-panel);--app-border:var(--ec-line);
+ --app-muted:var(--ec-muted-panel);--app-gold:var(--accent)
+}
+.web-mode [hidden]{display:none!important}
+.web-mode :is(button,a,input,summary):focus-visible{outline:2px solid var(--app-gold);outline-offset:3px}
+.web-mode .site-header nav .web-account-nav{display:inline-flex;align-items:center;gap:7px;max-width:140px;overflow:hidden;padding:9px 13px;border:1px solid color-mix(in srgb,var(--accent) 31%,transparent);border-radius:5px;background:transparent;color:var(--gold);font-size:11px;font-weight:600;line-height:1.5;cursor:pointer}
+.web-mode .site-header nav .web-account-nav.web-account-with-face{padding-block:3px;height:40px}
+.web-mode .web-account-face{position:relative;flex:none;display:grid;place-items:center;width:32px;height:32px;border-radius:4px;overflow:hidden;background:#536b66;color:#eedbb2;font-size:20px;font-weight:700;line-height:1;text-transform:uppercase}
+.web-mode .web-account-face-mark{background:#536b66 url(ec-logo.svg) center/76% no-repeat}
+.web-mode .web-account-face.has-picture .web-account-initial{visibility:hidden}
+.web-mode .web-account-face.has-picture.web-account-face-mark{background-image:none}
+.web-mode .web-account-picture{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.web-mode .web-account-picture.web-account-head{image-rendering:pixelated}
+.web-mode .web-account-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.web-mode .web-account-notice{font-size:12px;color:var(--ec-danger)}
+@media(max-width:650px){
+ .web-mode .site-header nav .web-account-nav{padding:8px 10px;font-size:10px}
+ .web-mode .site-header nav .web-account-nav.web-account-with-face{padding-block:3px}
+}
+@media(max-width:420px){
+ .web-mode .web-account-face{width:24px;height:24px;font-size:15px}
+ .web-mode .site-header nav .web-account-nav.web-account-with-face{padding-block:5px}
+}
+@media(max-width:360px){
+ .web-mode .site-header nav .web-account-nav.web-account-with-face .web-account-name{display:none}
+}
+html[data-easter-theme="light"] .web-mode .web-account-face-mark{background:#e5eaf2 url(ec-logo.svg) center/76% no-repeat}

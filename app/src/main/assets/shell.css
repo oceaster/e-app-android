@@ -1,0 +1,75 @@
+/* WHAT THIS SHEET IS. The sign-in screen in this window is the household's account page, not a
+   copy of it: desktop/vendor/launcher/account/account.css is a byte-identical copy of
+   site/account/account.css, desktop/vendor/launcher/theme/ holds the household theme itself, the
+   site's light palette, the light adapter, the launcher's token bridge and the sheet that owns
+   the wait mark (so the client's theme is the site's theme, resolved by the site's own pre-paint
+   script), and desktop/shell.html carries
+   site/account/index.html's markup - so the panel, its overline, its heading, its wait line, its
+   alert region, the sign-in options and every class inside them are painted by the page's own
+   rules, in both themes. shell.css is loaded AFTER it and
+   holds only what that page does not own: the renderer base a browser gets from the site's
+   styles.css, and this client's own controls - the update progress bar, the cancel/retry/
+   installer rows, the account status row, and the client's two sentences.
+
+   ONE COLLISION, stated in the one place it belongs and never in the copy: the page shows nothing
+   interactive while a sign-in is in flight, and this window must keep "Cancel sign-in" reachable.
+   So the client's controls sit outside .account-body (which the page's busy state hides) and the
+   cancel row stays painted under the busy sentence. Everything else in a busy panel - the
+   heading, the options, the client's own steps - is hidden exactly as the page hides it. */
+
+/* THE RENDERER BASE, AND NOT ONE COLOUR OF ITS OWN. The document's type stack, its colour scheme
+   and every colour the vendored sheets paint now come from the household theme
+   (desktop/vendor/launcher/theme/theme.css, canonical --ec-* tokens) through the launcher's own
+   bridge (launcher-bindings.css), which is loaded here exactly as it is on every page of the site.
+   What is left in this file is what no vendored sheet owns: body{margin:0}, the one [hidden] rule,
+   and the four --app-* tokens the account control's sheet reads - which are ALIASES now, mapped
+   onto the theme's own names exactly as launcher-bindings.css maps them for a .web-mode or
+   .desktop-mode host. A value written twice is a value that drifts: there is no hex here at all. */
+:root{
+ --app-panel:var(--ec-panel);
+ --app-border:var(--ec-control-line);
+ --app-muted:var(--ec-muted-panel);
+ --app-gold:var(--ec-accent-action);
+}
+body{margin:0}
+[hidden]{display:none!important}
+
+/* THE CARD IS NOT A COLUMN. main.account-main is a flex row that stretches its one item to the
+   window's height, and on the site that never shows while the options are on screen: the page
+   above the card (header) and below it (footer) are taller than any viewport, so the card keeps
+   the height its content asks for - 729.84px at 680x860. This window has no page above it, so the
+   same rule stretched the resting card to 742px. One declaration, on the page's own item, and it
+   is scoped to the resting card on purpose: the site's BUSY card does fill the page (its content
+   shrinks to one sentence, so the page is shorter than the viewport and the flex item stretches),
+   and this window still measures the same as the site in that state. Never in a vendored sheet. */
+.account-panel:not([data-busy="true"]){align-self:flex-start}
+
+/* THE CLIENT'S CONTROLS. Empty when nothing in them is visible, so a plain sign-in panel is
+   exactly the page's panel: no margin, no gap and no row of its own to make the card taller. */
+#client-controls{display:flex;flex-direction:column}
+#client-controls>:not([hidden]){margin-top:14px}
+progress{width:100%;height:6px;border:0;accent-color:var(--ec-accent-action)}
+
+/* The client's own copy - the sentence that explains a step, and the note about the tray - in the
+   page's muted type, so it sits beside the page's words rather than in a voice of its own. */
+.client-copy{margin:0;font-size:13px;line-height:1.6;color:var(--account-muted);text-wrap:pretty}
+
+/* The signed-in name and the one sign-out row. The row is the page's own full-width control shape
+   (.account-provider), so it is the same control the rest of the panel offers. */
+.client-status{display:grid;gap:10px}
+#account-name{font-size:13px;color:var(--account-ink);overflow-wrap:anywhere}
+
+/* The heading of a client step (finish an account, connect) is the page's heading family, one
+   step down: the panel already owns the h1, and a step inside it is not a second page title. */
+#account-finish h2{margin:0 0 4px;font-family:Georgia,"Times New Roman",serif;font-size:20px;font-weight:400;letter-spacing:-.02em}
+
+/* THE ACCOUNT ROW, IN THE WINDOW THAT HAS ONE.
+ *
+ * #account-status is this window's own row (site/account/index.html has no such id): the account
+ * name and the sign-out action the setup view has always carried. It is placed here, not painted:
+ * the sign-out keeps .account-provider and the page's sheet still owns how that control looks.
+ * A list of e-servers is what this window now shows, so the row sits above it on one line rather
+ * than as two stacked full-width elements that read like a settings page.
+ */
+#account-status { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin-block: 2px 16px; }
+#account-status .account-provider { width: auto; padding: 6px 14px; }

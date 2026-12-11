@@ -1,0 +1,1 @@
+export function serverOrigin(value){const u=new URL(String(value).trim());if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash||!['','/'].includes(u.pathname))throw Error('Enter the full HTTPS origin of your e-server.');return u.origin;}

@@ -1,0 +1,175 @@
+package company.easter.android;
+
+import android.app.*;
+import android.os.*;
+import android.content.*;
+import android.net.Uri;
+import android.webkit.*;
+import android.webkit.CookieManager;
+import android.widget.*;
+import android.view.*;
+import android.security.keystore.*;
+import android.util.Base64;
+import org.json.*;
+import java.net.*;
+import java.io.*;
+import java.security.KeyStore;
+import java.util.*;
+import java.util.concurrent.*;
+import javax.crypto.*;
+import javax.crypto.spec.GCMParameterSpec;
+import org.java_websocket.client.WebSocketClient;
+import org.java_websocket.handshake.ServerHandshake;
+import java.nio.ByteBuffer;
+
+/** The setup view alone has native IPC. Remote documents never get a Java interface. */
+public final class MainActivity extends Activity {
+ static final String HOME="https://app.easter.local/", API="https://jyjshd22z3.execute-api.us-east-2.amazonaws.com";
+ final ExecutorService network=Executors.newFixedThreadPool(4);
+ WebView setup,remote; LinearLayout root,bar; String token="",origin=""; JSONObject saved;
+ ValueCallback<Uri[]> files; PermissionRequest media;
+ final Map<String,WebSocketClient> sockets=new ConcurrentHashMap<>();
+ final MicrosoftSignIn microsoft=new MicrosoftSignIn();
+ JSONObject publicAccount;
+ volatile int authGeneration=0;
+ String deviceId;
+ final Handler clock=new Handler(Looper.getMainLooper());long lastInteraction=SystemClock.elapsedRealtime(),pinDeadline=0;String downloadUrl;
+ final Runnable idleCheck=new Runnable(){public void run(){checkIdle();clock.postDelayed(this,30000);}};
+ @Override public void onCreate(Bundle state){super.onCreate(state);getWindow().setStatusBarColor(0xff111113);getWindow().setNavigationBarColor(0xff111113);
+  root=new LinearLayout(this);root.setOrientation(1);setContentView(root);
+  bar=new LinearLayout(this);Button home=new Button(this);home.setText("‹ Your e-servers");home.setOnClickListener(v->home());bar.addView(home);
+  Button reload=new Button(this);reload.setText("Reload");reload.setOnClickListener(v->{if(remote!=null)remote.reload();});bar.addView(reload);root.addView(bar);bar.setVisibility(View.GONE);
+  setup=web();setup.addJavascriptInterface(new Bridge(),"AndroidHost");root.addView(setup,new LinearLayout.LayoutParams(-1,0,1));
+  setup.setWebViewClient(new WebViewClient(){
+   @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest r){
+    if(!r.getUrl().toString().startsWith(HOME))return empty();
+    try{String path=r.getUrl().getPath().substring(1);if(path.isEmpty())path="shell.html";
+     if(path.contains(".."))return empty();String mime=path.endsWith(".mjs")||path.endsWith(".js")?"application/javascript":path.endsWith(".css")?"text/css":path.endsWith(".svg")?"image/svg+xml":path.endsWith(".png")?"image/png":"text/html";
+     return new WebResourceResponse(mime,"UTF-8",getAssets().open(path));
+    }catch(Exception e){return empty();}
+   }
+   @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){return !r.getUrl().toString().startsWith(HOME);}
+  });
+  deviceId=getSharedPreferences("device",0).getString("id","");if(deviceId.isEmpty()){deviceId=UUID.randomUUID().toString();getSharedPreferences("device",0).edit().putString("id",deviceId).apply();}
+  restore();setup.loadUrl(HOME+"shell.html");handle(getIntent());clock.postDelayed(idleCheck,30000);
+ }
+ WebResourceResponse empty(){return new WebResourceResponse("text/plain","UTF-8",404,"Not Found",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
+ WebView web(){WebView w=new WebView(this);w.setBackgroundColor(0xff111113);WebSettings s=w.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setMediaPlaybackRequiresUserGesture(true);s.setUserAgentString(s.getUserAgentString()+" EasterAndroid/0.1.0");
+  w.setWebChromeClient(new WebChromeClient(){
+   @Override public boolean onJsConfirm(WebView view,String url,String message,JsResult result){new AlertDialog.Builder(MainActivity.this).setMessage(message).setPositiveButton("Continue",(d,n)->result.confirm()).setNegativeButton("Cancel",(d,n)->result.cancel()).setOnCancelListener(d->result.cancel()).show();return true;}
+   @Override public boolean onJsPrompt(WebView view,String url,String message,String defaultValue,JsPromptResult result){
+    if(view!=remote||!sameOrigin(url,origin)||!message.equals("easter-android"))return false;
+    try{JSONObject p=new JSONObject(defaultValue);String action=p.getString("action");String id=p.optString("id");
+     if(action.equals("device")){result.confirm(deviceId);return true;}
+     if(action.equals("home")){home();result.confirm("true");return true;}
+     if(action.equals("signOut")){home();setup.evaluateJavascript("window.eServerSetup.signOut()",null);result.confirm("true");return true;}
+     if(action.equals("socket-open")){openSocket(id,p.getString("url"),p.optJSONArray("protocols"));}
+     else if(action.equals("socket-send")){WebSocketClient socket=sockets.get(id);if(socket==null||!socket.isOpen())throw new Exception();if(p.optBoolean("binary"))socket.send(Base64.decode(p.getString("data"),2));else socket.send(p.getString("data"));}
+     else if(action.equals("socket-close")){WebSocketClient socket=sockets.remove(id);if(socket!=null)socket.close(p.optInt("code",1000),p.optString("reason",""));}
+     result.confirm("true");
+    }catch(Exception e){result.confirm("false");}return true;
+   }
+   @Override public boolean onShowFileChooser(WebView view,ValueCallback<Uri[]> callback,FileChooserParams params){if(files!=null)files.onReceiveValue(null);files=callback;try{startActivityForResult(params.createIntent(),41);}catch(Exception e){files.onReceiveValue(null);files=null;}return true;}
+   @Override public void onPermissionRequest(PermissionRequest p){runOnUiThread(()->{
+    if(remote==null||!sameOrigin(p.getOrigin().toString(),origin)){p.deny();return;}media=p;
+    ArrayList<String> permissions=new ArrayList<>();for(String resource:p.getResources()){if(resource.equals(PermissionRequest.RESOURCE_VIDEO_CAPTURE))permissions.add("android.permission.CAMERA");if(resource.equals(PermissionRequest.RESOURCE_AUDIO_CAPTURE))permissions.add("android.permission.RECORD_AUDIO");}
+    if(permissions.isEmpty()){p.deny();media=null;}else requestPermissions(permissions.toArray(new String[0]),42);
+   });}
+  });return w;
+ }
+ @Override public void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==41&&files!=null){files.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result,data));files=null;}if(request==43&&result==RESULT_OK&&data!=null&&downloadUrl!=null){final Uri destination=data.getData();final String source=downloadUrl;downloadUrl=null;network.execute(()->download(source,destination));}}
+ @Override public void onRequestPermissionsResult(int request,String[] names,int[] results){super.onRequestPermissionsResult(request,names,results);if(request==42&&media!=null){ArrayList<String> granted=new ArrayList<>();for(String r:media.getResources()){String p=r.equals(PermissionRequest.RESOURCE_VIDEO_CAPTURE)?"android.permission.CAMERA":r.equals(PermissionRequest.RESOURCE_AUDIO_CAPTURE)?"android.permission.RECORD_AUDIO":"";if(!p.isEmpty()&&checkSelfPermission(p)==0)granted.add(r);}if(granted.isEmpty())media.deny();else media.grant(granted.toArray(new String[0]));media=null;}}
+ static String server(String input)throws Exception{URI u=new URI(input.trim());if(!"https".equals(u.getScheme())||u.getHost()==null||u.getUserInfo()!=null||u.getQuery()!=null||u.getFragment()!=null||!(u.getPath().isEmpty()||u.getPath().equals("/")))throw new Exception("Enter the full HTTPS origin of your e-server.");return "https://"+u.getRawAuthority();}
+ static boolean sameOrigin(String url,String expected){try{return server(new URI(url).resolve("/").toString()).equals(expected);}catch(Exception e){return false;}}
+ void external(String url){try{Uri u=Uri.parse(url);if("https".equals(u.getScheme())&&u.getUserInfo()==null)startActivity(new Intent(Intent.ACTION_VIEW,u));}catch(Exception e){Toast.makeText(this,"No browser could open this link.",Toast.LENGTH_LONG).show();}}
+ void connect(String address)throws Exception{String checked=server(address);if(token.isEmpty())throw new Exception("Sign in before choosing an e-server.");runOnUiThread(()->{home();lastInteraction=SystemClock.elapsedRealtime();origin=checked;setup.setVisibility(View.GONE);bar.setVisibility(View.VISIBLE);remote=web();CookieManager.getInstance().setAcceptThirdPartyCookies(remote,false);root.addView(remote,new LinearLayout.LayoutParams(-1,0,1));
+  remote.setDownloadListener((url,agent,disposition,mime,length)->{if(!sameOrigin(url,origin)){external(url);return;}downloadUrl=url;Intent choose=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime==null?"application/octet-stream":mime).putExtra(Intent.EXTRA_TITLE,URLUtil.guessFileName(url,disposition,mime));startActivityForResult(choose,43);});
+  remote.setWebViewClient(new WebViewClient(){
+   @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest r){return intercept(r);}
+   @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){if(sameOrigin(r.getUrl().toString(),origin))return false;if(r.isForMainFrame())external(r.getUrl().toString());return true;}
+   @Override public void onPageFinished(WebView w,String url){if(!sameOrigin(url,origin))return;
+    if(Uri.parse(url).getPath().equals("/desktop/chrome/"))bar.setVisibility(View.GONE);
+    String cookie=CookieManager.getInstance().getCookie(origin);if(pinDeadline!=0&&cookie!=null&&cookie.matches("(?s).*(?:^|;\\s*)sec_session=[^;]+.*")){pinDeadline=0;lastInteraction=SystemClock.elapsedRealtime();}
+    if(publicAccount!=null)w.evaluateJavascript("window.__eappAccount="+publicAccount+";window.dispatchEvent(new CustomEvent('e-app:account',{detail:window.__eappAccount}));",null);
+    // The server's account handoff asks for proof after its own PIN has been accepted.
+    if(Uri.parse(url).getPath().equals("/desktop/auth/company"))bind();
+   }
+   @Override public void onReceivedError(WebView w,WebResourceRequest r,WebResourceError e){if(r.isForMainFrame())Toast.makeText(MainActivity.this,"The e-server could not be reached. Check your connection or VPN.",Toast.LENGTH_LONG).show();}
+  });remote.loadUrl(origin,Collections.singletonMap("X-Easter-Desktop","e-server/1"));});}
+ void bind(){final String current=origin;network.execute(()->{try{JSONObject answer=request(current+"/desktop/auth/company","POST",new JSONObject().put("next","/desktop/chrome/?origin="+Uri.encode(current)).toString(),true);JSONObject body=new JSONObject(answer.getString("body"));if(body.optBoolean("ok")){String next=body.optString("next","/");if(!next.startsWith("/")||next.startsWith("//"))next="/";final String target=current+next;runOnUiThread(()->{if(remote!=null&&origin.equals(current))remote.loadUrl(target);});}}catch(Exception e){runOnUiThread(()->Toast.makeText(this,"Sign in to this e-server to continue.",Toast.LENGTH_LONG).show());}});}
+ WebResourceResponse intercept(WebResourceRequest request){
+  String url=request.getUrl().toString();if(!sameOrigin(url,origin)||!request.getMethod().equals("GET"))return null;
+  try{
+   if(request.getUrl().getPath().equals("/__eapp_android_native.js"))return new WebResourceResponse("application/javascript","UTF-8",getAssets().open("android-remote.js"));
+   HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout(29000);
+   for(Map.Entry<String,String> h:request.getRequestHeaders().entrySet())if(!h.getKey().equalsIgnoreCase("Accept-Encoding")&&!h.getKey().equalsIgnoreCase("If-None-Match")&&!h.getKey().equalsIgnoreCase("If-Modified-Since"))c.setRequestProperty(h.getKey(),h.getValue());
+   c.setRequestProperty("Accept-Encoding","identity");c.setRequestProperty("X-Easter-Desktop","e-server/1");String cookies=CookieManager.getInstance().getCookie(url);if(cookies!=null)c.setRequestProperty("Cookie",cookies);
+   int status=c.getResponseCode();Map<String,String> headers=new HashMap<>();for(Map.Entry<String,List<String>> h:c.getHeaderFields().entrySet()){if(h.getKey()==null)continue;if(h.getKey().equalsIgnoreCase("Set-Cookie")){for(String cookie:h.getValue())CookieManager.getInstance().setCookie(url,cookie);}else if(!h.getKey().equalsIgnoreCase("Content-Length")&&!h.getKey().equalsIgnoreCase("Content-Encoding"))headers.put(h.getKey(),String.join(", ",h.getValue()));}
+   if(status>=300&&status<400){String next=new URI(url).resolve(c.getHeaderField("Location")).toString();c.disconnect();if(!sameOrigin(next,origin))return empty();String html="<meta http-equiv=\"refresh\" content=\"0;url="+android.text.TextUtils.htmlEncode(next)+"\">";return new WebResourceResponse("text/html","UTF-8",new ByteArrayInputStream(html.getBytes("UTF-8")));}
+   String type=c.getContentType();if(type==null)type="application/octet-stream";type=type.split(";")[0];
+   InputStream in=status>=400?c.getErrorStream():c.getInputStream();if(in==null)in=new ByteArrayInputStream(new byte[0]);
+   if(type.equals("text/html")){ByteArrayOutputStream bytes=new ByteArrayOutputStream();byte[] buffer=new byte[8192];int n;while((n=in.read(buffer))!=-1){if(bytes.size()+n>8388608)throw new IOException();bytes.write(buffer,0,n);}in.close();c.disconnect();String html=bytes.toString("UTF-8");String nonce="";for(Map.Entry<String,String> h:headers.entrySet())if(h.getKey().equalsIgnoreCase("Content-Security-Policy")){java.util.regex.Matcher match=java.util.regex.Pattern.compile("'nonce-([^']+)'").matcher(h.getValue());if(match.find())nonce=" nonce=\""+android.text.TextUtils.htmlEncode(match.group(1))+"\"";}String script="<script src=\"/__eapp_android_native.js\""+nonce+"></script>";int head=html.indexOf("<head>");html=head>=0?html.substring(0,head+6)+script+html.substring(head+6):script+html;in=new ByteArrayInputStream(html.getBytes("UTF-8"));}
+   else {final HttpURLConnection connection=c;in=new FilterInputStream(in){@Override public void close()throws IOException{super.close();connection.disconnect();}};}
+   return new WebResourceResponse(type,"UTF-8",status,"Response",headers,in);
+  }catch(Exception e){return new WebResourceResponse("text/plain","UTF-8",502,"Unavailable",Collections.emptyMap(),new ByteArrayInputStream("The e-server could not be reached.".getBytes()));}
+ }
+ void download(String source,Uri destination){try{HttpURLConnection c=(HttpURLConnection)new URL(source).openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout(30000);c.setRequestProperty("X-Easter-Desktop","e-server/1");String cookies=CookieManager.getInstance().getCookie(source);if(cookies!=null)c.setRequestProperty("Cookie",cookies);try{if(c.getResponseCode()!=200)throw new IOException();try(InputStream in=c.getInputStream();OutputStream out=getContentResolver().openOutputStream(destination)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}}finally{c.disconnect();}runOnUiThread(()->Toast.makeText(this,"File saved.",Toast.LENGTH_LONG).show());}catch(Exception e){runOnUiThread(()->Toast.makeText(this,"The file could not be saved. Try again.",Toast.LENGTH_LONG).show());}}
+ void checkIdle(){if(remote==null)return;long now=SystemClock.elapsedRealtime();if(pinDeadline!=0){if(now>=pinDeadline)home();return;}if(now-lastInteraction>=1800000){String address=origin;CookieManager.getInstance().setCookie(address,"sec_session=; Max-Age=0; Path=/; Secure; HttpOnly");CookieManager.getInstance().flush();try{connect(address);pinDeadline=now+600000;}catch(Exception e){home();}}}
+ @Override public void onUserInteraction(){super.onUserInteraction();if(pinDeadline==0)lastInteraction=SystemClock.elapsedRealtime();}
+ void socketEvent(String id,String kind,Object data){try{JSONObject event=new JSONObject().put("id",id).put("kind",kind).put("data",data);runOnUiThread(()->{if(remote!=null)remote.evaluateJavascript("window.__androidDispatch&&window.__androidDispatch("+event+")",null);});}catch(Exception ignored){}}
+ void openSocket(String id,String address,JSONArray protocols)throws Exception{
+  URI uri=new URI(address);if(!uri.getScheme().equals("wss")||!sameOrigin(address.replaceFirst("^wss:","https:"),origin)||sockets.size()>=16||id.length()>160)throw new Exception();
+  Map<String,String> headers=new HashMap<>();headers.put("X-Easter-Desktop","e-server/1");headers.put("Origin",origin);String cookies=CookieManager.getInstance().getCookie(origin);if(cookies!=null)headers.put("Cookie",cookies);
+  if(protocols!=null&&protocols.length()>0){List<String> names=new ArrayList<>();for(int i=0;i<protocols.length();i++){String name=protocols.getString(i);if(!name.matches("[a-zA-Z0-9_.-]{1,128}"))throw new Exception();names.add(name);}headers.put("Sec-WebSocket-Protocol",String.join(", ",names));}
+  WebSocketClient socket=new WebSocketClient(uri,headers){
+   @Override public void onOpen(ServerHandshake handshake){socketEvent(id,"open",handshake.getFieldValue("Sec-WebSocket-Protocol"));}
+   @Override public void onMessage(String text){socketEvent(id,"message",text);}
+   @Override public void onMessage(ByteBuffer bytes){byte[] b=new byte[bytes.remaining()];bytes.get(b);socketEvent(id,"binary",Base64.encodeToString(b,2));}
+   @Override public void onClose(int code,String reason,boolean remoteClose){sockets.remove(id,this);try{socketEvent(id,"close",new JSONObject().put("code",code).put("reason",reason).put("wasClean",code==1000));}catch(Exception ignored){}}
+   @Override public void onError(Exception error){socketEvent(id,"error",JSONObject.NULL);}
+  };socket.setConnectionLostTimeout(30);sockets.put(id,socket);socket.connect();
+ }
+ void home(){for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null){root.removeView(remote);remote.destroy();remote=null;}origin="";pinDeadline=0;bar.setVisibility(View.GONE);setup.setVisibility(View.VISIBLE);}
+ @Override public void onBackPressed(){if(remote!=null){if(remote.canGoBack())remote.goBack();else home();}else setup.evaluateJavascript("window.eServerSetup.view('servers')",null);}
+ @Override protected void onPause(){super.onPause();if(remote!=null)remote.onPause();}
+ @Override protected void onResume(){super.onResume();checkIdle();if(remote!=null)remote.onResume();}
+ @Override protected void onDestroy(){clock.removeCallbacks(idleCheck);microsoft.cancel();network.shutdownNow();for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null)remote.destroy();setup.destroy();super.onDestroy();}
+ @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);handle(i);}
+ void handle(Intent i){if(i.getData()!=null&&"e-server".equals(i.getData().getScheme())){String address=i.getData().getQueryParameter("server");new AlertDialog.Builder(this).setTitle("Connect to e-server?").setMessage(address).setPositiveButton("Connect",(d,n)->{try{connect(address);}catch(Exception e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();}}).setNegativeButton("Cancel",null).show();}}
+ javax.crypto.SecretKey key()throws Exception{KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);if(!ks.containsAlias("company-session")){KeyGenerator g=KeyGenerator.getInstance("AES","AndroidKeyStore");g.init(new KeyGenParameterSpec.Builder("company-session",KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT).setBlockModes("GCM").setEncryptionPaddings("NoPadding").build());g.generateKey();}return (javax.crypto.SecretKey)ks.getKey("company-session",null);}
+ synchronized void persist()throws Exception{if(saved==null){getSharedPreferences("vault",0).edit().clear().apply();return;}Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.ENCRYPT_MODE,key());getSharedPreferences("vault",0).edit().putString("iv",Base64.encodeToString(c.getIV(),2)).putString("data",Base64.encodeToString(c.doFinal(saved.toString().getBytes("UTF-8")),2)).apply();}
+ void restore(){try{android.content.SharedPreferences p=getSharedPreferences("vault",0);String data=p.getString("data","");if(data.isEmpty())return;Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,Base64.decode(p.getString("iv",""),2)));saved=new JSONObject(new String(c.doFinal(Base64.decode(data,2)),"UTF-8"));token=saved.getJSONObject("session").getString("token");}catch(Exception e){saved=null;token="";}}
+ void revoke(String previous){if(previous.isEmpty())return;network.execute(()->{try{HttpURLConnection c=(HttpURLConnection)new URL(API+"/v2/accounts/logout").openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(8000);c.setReadTimeout(8000);c.setRequestMethod("POST");c.setRequestProperty("Authorization","Bearer "+previous);try{c.getResponseCode();}finally{c.disconnect();}}catch(Exception ignored){android.util.Log.w("EasterAndroid","Company session revocation could not be confirmed.");}});}
+ JSONObject sanitized(JSONObject value)throws Exception{JSONObject copy=new JSONObject(value.toString());if(copy.optJSONObject("session")!=null)copy.getJSONObject("session").put("token","android-session");return copy;}
+ JSONObject request(String url,String method,String body,boolean handoff)throws Exception{
+  return requestAt(url,method,body,handoff,authGeneration);
+ }
+ JSONObject requestAt(String url,String method,String body,boolean handoff,int generation)throws Exception{
+  if(!url.startsWith(API+"/v2/accounts/")&&!handoff)throw new Exception("This account operation is unavailable.");
+  HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout(29000);c.setRequestMethod(method);c.setRequestProperty("Accept","application/json");if(!token.isEmpty())c.setRequestProperty("Authorization","Bearer "+token);
+  if(handoff){c.setRequestProperty("Origin",origin);c.setRequestProperty("X-Easter-Desktop","e-server/1");c.setRequestProperty("X-Easter-Desktop-Request","1");String cookies=CookieManager.getInstance().getCookie(origin);if(cookies!=null)c.setRequestProperty("Cookie",cookies);}
+  if(!body.isEmpty()){c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");try(OutputStream o=c.getOutputStream()){o.write(body.getBytes("UTF-8"));}}
+  try{int status=c.getResponseCode();InputStream stream=status>=400?c.getErrorStream():c.getInputStream();ByteArrayOutputStream bytes=new ByteArrayOutputStream();if(stream!=null)try(InputStream in=stream){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(bytes.size()+n>2097152)throw new IOException();bytes.write(b,0,n);}}
+   String raw=bytes.toString("UTF-8");if(handoff){for(Map.Entry<String,List<String>> h:c.getHeaderFields().entrySet())if("Set-Cookie".equalsIgnoreCase(h.getKey()))for(String cookie:h.getValue())CookieManager.getInstance().setCookie(origin,cookie);CookieManager.getInstance().flush();}
+   if(status>=200&&status<300&&!raw.isEmpty()){try{JSONObject doc=new JSONObject(raw);if(doc.optJSONObject("session")!=null&&doc.getJSONObject("session").has("token")){synchronized(MainActivity.this){if(generation!=authGeneration)throw new IOException("Sign-in cancelled.");saved=doc;token=doc.getJSONObject("session").getString("token");persist();raw=sanitized(doc).toString();}}}catch(JSONException ignored){}}
+   return new JSONObject().put("status",status).put("body",raw);
+  }finally{c.disconnect();}
+ }
+ final class Bridge {
+  @JavascriptInterface public void call(String id,String operation,String payload){final int generation=authGeneration;network.execute(()->{Object value=null;String error=null;try{JSONObject p=new JSONObject(payload);switch(operation){
+   case "fetch":value=requestAt(p.getString("url"),p.optString("method","GET"),p.optString("body",""),false,generation);break;
+   case "restore":value=saved==null?JSONObject.NULL:sanitized(saved);break;
+   case "publicAccount":publicAccount=p.optJSONObject("account");value=true;break;
+   case "microsoft":value=microsoft.signIn(MainActivity.this,generation);break;
+   case "cancelMicrosoft":microsoft.cancel();value=true;break;
+   case "clear":synchronized(MainActivity.this){String previous=token;authGeneration++;token="";saved=null;persist();revoke(previous);}runOnUiThread(()->{home();CookieManager.getInstance().removeAllCookies(null);CookieManager.getInstance().flush();});value=true;break;
+   case "cancelAccount":synchronized(MainActivity.this){authGeneration++;}microsoft.cancel();value=true;break;
+   case "probe":{String address=server(p.getString("origin"));HttpURLConnection c=(HttpURLConnection)new URL(address+"/healthz").openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(8000);c.setReadTimeout(8000);c.setRequestProperty("X-Easter-Desktop","e-server/1");try{boolean ok=false;if(c.getResponseCode()==200)try(InputStream in=c.getInputStream()){byte[] b=new byte[64];int length=in.read(b);ok=length>0&&new String(b,0,length,"UTF-8").trim().toLowerCase(Locale.ROOT).startsWith("ok");}value=new JSONObject().put("ok",ok);}finally{c.disconnect();}break;}
+   case "connect":connect(p.getString("origin"));value=true;break;
+   case "external":String url=p.getString("url");runOnUiThread(()->external(url));value=true;break;
+   default:throw new Exception("This operation is unavailable.");
+  }}catch(Exception e){error="The request could not be completed. Check your connection and try again.";android.util.Log.w("EasterAndroid","Native operation failed: "+operation+" ("+e.getClass().getSimpleName()+")");}
+   try{JSONObject result=new JSONObject().put("value",value==null?JSONObject.NULL:value).put("error",error==null?JSONObject.NULL:error);String js="window.__nativeReply("+JSONObject.quote(id)+","+result+")";runOnUiThread(()->setup.evaluateJavascript(js,null));}catch(Exception ignored){}
+  });}
+ }
+}
