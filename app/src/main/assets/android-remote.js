@@ -31,11 +31,12 @@
   window.eServerSetup={signOut:()=>call({action:'signOut'})};
   window.eServerChrome={account:()=>call({action:'home'}),servers:()=>call({action:'home'})};
   if(location.pathname==='/desktop/chrome/'){
-   let cleanup=()=>{},stopped=false;
+   let cleanup=null,stopped=false,requestingMedia=false;
    const start=()=>{
+    if(cleanup||stopped||document.hidden)return;
     let socket,epoch=null,stream=null,timer=null,retries=0,closed=false,max=4*1024*1024;
     const tracks=()=>{if(timer)clearInterval(timer);timer=null;stream?.getTracks().forEach(t=>t.stop());stream=null;};
-    const stop=()=>{closed=true;tracks();if(socket?.readyState===1&&epoch)socket.send(JSON.stringify({type:'bye',epoch}));socket?.close();};cleanup=stop;
+    const stop=()=>{cleanup=null;closed=true;tracks();if(socket?.readyState===1&&epoch)socket.send(JSON.stringify({type:'bye',epoch}));socket?.close();};cleanup=stop;
     const connect=()=>{
      if(closed||document.hidden)return;
      socket=new WebSocket(origin.replace('https:','wss:')+'/api/live-feeds/publish');
@@ -43,21 +44,28 @@
      socket.onopen=()=>socket.send(JSON.stringify({type:'hello',device_id:prompt('easter-android',JSON.stringify({action:'device'})),device_name:'e-app Android',epoch:null}));
      socket.onmessage=async event=>{
       let answer;try{answer=JSON.parse(event.data);}catch{return;}
-      if(answer.type!=='welcome')return;epoch=answer.epoch;max=Math.min(max,Number(answer.max_frame_bytes)||max);report({camera:'pending',microphone:'pending'});
+      if(answer.type!=='welcome'||closed)return;epoch=answer.epoch;max=Math.min(max,Number(answer.max_frame_bytes)||max);report({camera:'pending',microphone:'pending'});
       const permission=e=>e?.name==='NotFoundError'?'granted-no-device':'denied';
+      requestingMedia=true;
       try{const mic=await navigator.mediaDevices.getUserMedia({audio:true});mic.getTracks().forEach(t=>t.stop());report({microphone:'granted'});}catch(e){report({microphone:permission(e)});}
+      if(closed||document.hidden){requestingMedia=false;if(!closed)stop();return;}
       try{
-       stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480},frameRate:{ideal:15,max:15}}});if(closed){tracks();return;}
-       report({camera:'granted'});const video=document.createElement('video');video.muted=true;video.playsInline=true;video.srcObject=stream;await video.play();
+       stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480},frameRate:{ideal:15,max:15}}});requestingMedia=false;if(closed||document.hidden){tracks();if(!closed)stop();return;}
+       report({camera:'granted'});const video=document.createElement('video');video.muted=true;video.playsInline=true;video.srcObject=stream;await video.play();if(closed)return;
        const canvas=document.createElement('canvas');canvas.width=640;canvas.height=480;const ctx=canvas.getContext('2d');let busy=false,first=true;
        timer=setInterval(()=>{if(busy||closed||document.hidden||socket.readyState!==1||video.readyState<2)return;busy=true;ctx.drawImage(video,0,0,640,480);canvas.toBlob(blob=>{if(blob&&blob.size<=max&&socket.readyState===1){socket.send(blob);if(first){first=false;report({camera:'granted'});}}busy=false;},'image/jpeg',0.7);},66);
       }catch(e){tracks();report({camera:permission(e)});}
+      finally{requestingMedia=false;if(document.hidden&&!closed)stop();}
      };
      socket.onclose=()=>{tracks();if(!closed&&retries<3)setTimeout(connect,[1000,2000,5000][retries++]);};
     };connect();
    };
-   document.addEventListener('visibilitychange',()=>{if(document.hidden)cleanup();else if(!stopped)start();});
-   window.addEventListener('pagehide',()=>{stopped=true;cleanup();});start();
+   document.addEventListener('visibilitychange',()=>{
+    // Android briefly hides the WebView while its permission activity is in front.
+    if(document.hidden){if(!requestingMedia)cleanup?.();}
+    else start();
+   });
+   window.addEventListener('pagehide',()=>{stopped=true;cleanup?.();});start();
   }
  }
 })();

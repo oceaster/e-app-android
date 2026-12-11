@@ -45,5 +45,31 @@ try{
  },{id:socketId,origin:harness});
  await child.waitForFunction(()=>window.received==='Harness ready');
  assert.deepEqual(errors,[]);
- console.log('PASS: marked fetch/XHR, socket lifecycle, foreign socket refused, and Harness frames relayed across TLS ports');
+ await page.addInitScript(()=>{
+  let hidden=false;
+  Object.defineProperty(document,'hidden',{get:()=>hidden});
+  window.setFixtureHidden=value=>{hidden=value;document.dispatchEvent(new Event('visibilitychange'));};
+  navigator.mediaDevices.getUserMedia=async options=>{
+   if(options.audio)await new Promise(resolve=>window.finishFixturePermission=resolve);
+   return new MediaStream();
+  };
+  HTMLMediaElement.prototype.play=async()=>{};
+ });
+ await page.goto(server+'/desktop/chrome/');
+ await page.waitForFunction(()=>window.prompts.some(p=>p.action==='socket-open'));
+ await page.evaluate(()=>{
+  const id=window.prompts.find(p=>p.action==='socket-open').id;
+  window.__androidDispatch({id,origin:location.origin,kind:'open',data:''});
+  window.__androidDispatch({id,origin:location.origin,kind:'message',data:JSON.stringify({type:'welcome',epoch:'fixture'})});
+ });
+ await page.waitForFunction(()=>window.finishFixturePermission);
+ await page.evaluate(()=>{window.setFixtureHidden(true);window.setFixtureHidden(false);window.finishFixturePermission();});
+ const operations=await page.evaluate(()=>window.prompts.map(p=>p.action));
+ assert.equal(operations.filter(p=>p==='socket-open').length,1,'permission activity must not restart the publisher');
+ assert.equal(operations.includes('socket-close'),false);
+ await page.waitForFunction(()=>window.prompts.some(p=>p.action==='socket-send'&&p.data.includes('"camera":"granted"')));
+ await page.evaluate(()=>window.setFixtureHidden(true));
+ assert.equal(await page.evaluate(()=>window.prompts.filter(p=>p.action==='socket-close').length),1,'backgrounding stops publication');
+ assert.deepEqual(errors,[]);
+ console.log('PASS: marked HTTP, Harness socket routing, and camera permission transitions');
 }finally{await browser.close();}

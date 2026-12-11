@@ -3,6 +3,7 @@ package company.easter.android;
 import android.app.*;
 import android.os.*;
 import android.content.*;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.webkit.*;
 import android.webkit.CookieManager;
@@ -27,7 +28,7 @@ public final class MainActivity extends Activity {
  static final String HOME="https://app.easter.local/", API="https://jyjshd22z3.execute-api.us-east-2.amazonaws.com";
  final ExecutorService network=Executors.newFixedThreadPool(4);
  WebView setup,remote; LinearLayout root; String token=""; volatile String origin=""; JSONObject saved;
- ValueCallback<Uri[]> files; PermissionRequest media;
+ ValueCallback<Uri[]> files; PermissionRequest media; boolean mediaPermissionPending;
  final Map<String,WebSocketClient> sockets=new ConcurrentHashMap<>();
  final MicrosoftSignIn microsoft=new MicrosoftSignIn();
  JSONObject publicAccount;
@@ -70,15 +71,49 @@ public final class MainActivity extends Activity {
     }catch(Exception e){result.confirm("false");}return true;
    }
    @Override public boolean onShowFileChooser(WebView view,ValueCallback<Uri[]> callback,FileChooserParams params){if(files!=null)files.onReceiveValue(null);files=callback;try{startActivityForResult(params.createIntent(),41);}catch(Exception e){files.onReceiveValue(null);files=null;}return true;}
-   @Override public void onPermissionRequest(PermissionRequest p){runOnUiThread(()->{
-    if(remote==null||!sameOrigin(p.getOrigin().toString(),origin)){p.deny();return;}media=p;
-    ArrayList<String> permissions=new ArrayList<>();for(String resource:p.getResources()){if(resource.equals(PermissionRequest.RESOURCE_VIDEO_CAPTURE))permissions.add("android.permission.CAMERA");if(resource.equals(PermissionRequest.RESOURCE_AUDIO_CAPTURE))permissions.add("android.permission.RECORD_AUDIO");}
-    if(permissions.isEmpty()){p.deny();media=null;}else requestPermissions(permissions.toArray(new String[0]),42);
+   @Override public void onPermissionRequest(PermissionRequest request){runOnUiThread(()->{
+    if(w!=remote||!sameOrigin(request.getOrigin().toString(),origin)){request.deny();return;}
+    ArrayList<String> missing=new ArrayList<>();
+    for(String resource:request.getResources()){
+     String permission=mediaPermission(resource);
+     if(permission!=null&&checkSelfPermission(permission)!=PackageManager.PERMISSION_GRANTED)missing.add(permission);
+    }
+    if(missing.isEmpty()||mediaPermissionPending){
+     answerMedia(request);
+     return;
+    }
+    media=request;
+    mediaPermissionPending=true;
+    requestPermissions(missing.toArray(new String[0]),42);
    });}
+   @Override public void onPermissionRequestCanceled(PermissionRequest request){
+    if(media==request)media=null;
+   }
   });return w;
  }
  @Override public void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==41&&files!=null){files.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result,data));files=null;}if(request==43&&result==RESULT_OK&&data!=null&&downloadUrl!=null){final Uri destination=data.getData();final String source=downloadUrl;downloadUrl=null;network.execute(()->download(source,destination));}}
- @Override public void onRequestPermissionsResult(int request,String[] names,int[] results){super.onRequestPermissionsResult(request,names,results);if(request==42&&media!=null){ArrayList<String> granted=new ArrayList<>();for(String r:media.getResources()){String p=r.equals(PermissionRequest.RESOURCE_VIDEO_CAPTURE)?"android.permission.CAMERA":r.equals(PermissionRequest.RESOURCE_AUDIO_CAPTURE)?"android.permission.RECORD_AUDIO":"";if(!p.isEmpty()&&checkSelfPermission(p)==0)granted.add(r);}if(granted.isEmpty())media.deny();else media.grant(granted.toArray(new String[0]));media=null;}}
+ static String mediaPermission(String resource){
+  if(PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource))return android.Manifest.permission.CAMERA;
+  if(PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource))return android.Manifest.permission.RECORD_AUDIO;
+  return null;
+ }
+ void answerMedia(PermissionRequest request){
+  ArrayList<String> granted=new ArrayList<>();
+  for(String resource:request.getResources()){
+   String permission=mediaPermission(resource);
+   if(permission!=null&&checkSelfPermission(permission)==PackageManager.PERMISSION_GRANTED)granted.add(resource);
+  }
+  if(granted.isEmpty())request.deny();
+  else request.grant(granted.toArray(new String[0]));
+ }
+ @Override public void onRequestPermissionsResult(int request,String[] names,int[] results){
+  super.onRequestPermissionsResult(request,names,results);
+  if(request!=42)return;
+  PermissionRequest pending=media;
+  media=null;
+  mediaPermissionPending=false;
+  if(pending!=null)answerMedia(pending);
+ }
  static String server(String input)throws Exception{URI u=new URI(input.trim());if(!"https".equals(u.getScheme())||u.getHost()==null||u.getUserInfo()!=null||u.getQuery()!=null||u.getFragment()!=null||!(u.getPath().isEmpty()||u.getPath().equals("/")))throw new Exception("Enter the full HTTPS origin of your e-server.");return "https://"+u.getRawAuthority();}
  static String httpsOrigin(String url){
   try{return server(new URI(url).resolve("/").toString());}catch(Exception e){return "";}
@@ -208,7 +243,7 @@ public final class MainActivity extends Activity {
    @Override public void onError(Exception error){socketEvent(owner,requester,id,"error",JSONObject.NULL);}
   };socket.setConnectionLostTimeout(30);sockets.put(key,socket);socket.connect();
  }
- void home(){for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null){root.removeView(remote);remote.destroy();remote=null;}origin="";pinDeadline=0;setup.setVisibility(View.VISIBLE);}
+ void home(){media=null;for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null){root.removeView(remote);remote.destroy();remote=null;}origin="";pinDeadline=0;setup.setVisibility(View.VISIBLE);}
  @Override public void onBackPressed(){if(remote!=null){if(remote.canGoBack())remote.goBack();else home();}else setup.evaluateJavascript("window.eServerSetup.view('servers')",null);}
  @Override protected void onPause(){super.onPause();if(remote!=null)remote.onPause();}
  @Override protected void onResume(){super.onResume();checkIdle();if(remote!=null)remote.onResume();}
