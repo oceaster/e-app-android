@@ -244,7 +244,19 @@ public final class MainActivity extends Activity {
   };socket.setConnectionLostTimeout(30);sockets.put(key,socket);socket.connect();
  }
  void home(){media=null;for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null){root.removeView(remote);remote.destroy();remote=null;}origin="";pinDeadline=0;setup.setVisibility(View.VISIBLE);}
- @Override public void onBackPressed(){if(remote!=null){if(remote.canGoBack())remote.goBack();else home();}else setup.evaluateJavascript("window.eServerSetup.view('servers')",null);}
+ @Override public void onBackPressed(){
+  WebView view=remote;
+  if(view==null){setup.evaluateJavascript("window.eServerSetup.view('servers')",null);return;}
+  String url=view.getUrl();
+  if(url!=null&&sameOrigin(url,origin)&&"/desktop/chrome/".equals(Uri.parse(url).getPath())){
+   view.evaluateJavascript("window.eServerMobileBack?window.eServerMobileBack():null",result->{
+    if(remote!=view||"\"handled\"".equals(result))return;
+    if("\"chooser\"".equals(result))home();
+    else backInView(view);
+   });
+  }else backInView(view);
+ }
+ private void backInView(WebView view){if(view.canGoBack())view.goBack();else home();}
  @Override protected void onPause(){super.onPause();if(remote!=null)remote.onPause();}
  @Override protected void onResume(){super.onResume();checkIdle();if(remote!=null)remote.onResume();}
  @Override protected void onDestroy(){clock.removeCallbacks(idleCheck);microsoft.cancel();network.shutdownNow();for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null)remote.destroy();setup.destroy();super.onDestroy();}
