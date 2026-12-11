@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light"><title>{{title}}</title>
+<style>
+:root{--ground:#111113;--card:#1a1d22;--line:#2a2f36;--text:#eceef2;--muted:#a4abb6;--accent:#dbb97a;--accent-text:#16181d;--hint:#1f2a33}
+@media (prefers-color-scheme:light){:root{--ground:#f4f5f7;--card:#fff;--line:#dde1e6;--text:#16181d;--muted:#5b6370;--hint:#eef3f8}}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:var(--ground);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{min-height:100vh;display:grid;place-items:center;padding:24px}
+.card{width:100%;max-width:440px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:28px 24px}
+.mark{width:48px;height:48px;border-radius:14px;display:grid;place-items:center;background:var(--hint);color:var(--accent);margin-bottom:16px}
+h1{font-size:1.375rem;line-height:1.3;margin:0 0 8px}
+p{margin:0 0 12px;color:var(--muted)}
+.address{font:14px/1.4 ui-monospace,monospace;color:var(--text);word-break:break-all}
+.hint{background:var(--hint);border-radius:12px;padding:12px 14px;margin:16px 0 0;color:var(--text)}
+.hint[hidden]{display:none}
+.actions{display:grid;gap:10px;margin-top:24px}
+.actions a{display:block;text-align:center;padding:13px 16px;border-radius:999px;font-weight:600;text-decoration:none;border:1px solid var(--line);color:var(--text)}
+.actions a.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}
+.actions a[hidden]{display:none}
+.note{font-size:13px;margin:16px 0 0;text-align:center}
+</style></head>
+<body><main><section class="card" role="alert" aria-labelledby="title">
+<div class="mark" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8.8a15 15 0 0 1 20 0"/><path d="M5 12.5a10 10 0 0 1 14 0"/><path d="M8.5 16a5 5 0 0 1 7 0"/><path d="M12 19.5h.01"/><path d="M3 3l18 18"/></svg></div>
+<h1 id="title">{{title}}</h1>
+<p>{{detail}}</p>
+<p class="address">{{address}}</p>
+<p class="hint" {{hint-hidden}}>{{hint}}</p>
+<div class="actions">
+<a class="primary" href="{{retry}}">Try again</a>
+<a href="/__eapp_android_tailscale" {{tailscale-hidden}}>Open Tailscale</a>
+<a href="/__eapp_android_servers">Choose another server</a>
+</div>
+<p class="note">e-app tries again by itself when your connection changes.</p>
+</section></main></body></html>
