@@ -33,10 +33,13 @@ public final class MainActivity extends Activity {
  final MicrosoftSignIn microsoft=new MicrosoftSignIn();
  JSONObject publicAccount;
  volatile int authGeneration=0;
+ /** True once per app start, so a recreated activity or a left server never auto-joins again. */
+ volatile boolean freshLaunch=false;
+ static boolean started=false;
  String deviceId;
  final Handler clock=new Handler(Looper.getMainLooper());long lastInteraction=SystemClock.elapsedRealtime(),pinDeadline=0;String downloadUrl;
  final Runnable idleCheck=new Runnable(){public void run(){checkIdle();clock.postDelayed(this,30000);}};
- @Override public void onCreate(Bundle state){super.onCreate(state);getWindow().setStatusBarColor(0xff111113);getWindow().setNavigationBarColor(0xff111113);
+ @Override public void onCreate(Bundle state){super.onCreate(state);freshLaunch=(state==null||!started)&&getIntent().getData()==null;started=true;getWindow().setStatusBarColor(0xff111113);getWindow().setNavigationBarColor(0xff111113);
   root=new LinearLayout(this);root.setOrientation(1);setContentView(root);
   setup=web();setup.addJavascriptInterface(new Bridge(),"AndroidHost");root.addView(setup,new LinearLayout.LayoutParams(-1,0,1));
   setup.setWebViewClient(new WebViewClient(){
@@ -285,6 +288,7 @@ public final class MainActivity extends Activity {
   @JavascriptInterface public void call(String id,String operation,String payload){final int generation=authGeneration;network.execute(()->{Object value=null;String error=null;try{JSONObject p=new JSONObject(payload);switch(operation){
    case "fetch":value=requestAt(p.getString("url"),p.optString("method","GET"),p.optString("body",""),false,generation);break;
    case "restore":value=saved==null?JSONObject.NULL:sanitized(saved);break;
+   case "freshLaunch":value=freshLaunch&&origin.isEmpty();freshLaunch=false;break;
    case "publicAccount":publicAccount=p.optJSONObject("account");value=true;break;
    case "microsoft":value=microsoft.signIn(MainActivity.this,generation);break;
    case "cancelMicrosoft":microsoft.cancel();value=true;break;

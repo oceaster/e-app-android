@@ -7,7 +7,30 @@ const client=new AccountClient({client:'e-app-android/0.1.0'});
 let notify=()=>{},account,connections,instances;
 let pollDeadline=0,lastRefresh=0;
 let state={version:'0.1.0 Android',phase:'setup',view:'servers',theme:'system',servers:{state:'idle',rows:[]},instances:{state:'idle',rows:[],available:true},plans:{loaded:false,rows:[]}};
-const publish=()=>{Object.assign(state,account.view());void nativeCall('publicAccount',{account:state.account}).catch(()=>{});notify({...state});return {...state};};
+// AUTO JOIN: one server per account, kept on this phone. `joining` holds the wait line on screen.
+let joining=false;
+const autoJoins=()=>{try{return JSON.parse(localStorage.getItem('auto-join'))||{};}catch{return {};}};
+function setAutoJoin(value){
+ account.require();const chosen=autoJoins();
+ if(value)chosen[account.key()]=serverOrigin(value);else delete chosen[account.key()];
+ localStorage.setItem('auto-join',JSON.stringify(chosen));publish();return {ok:true};
+}
+// Only a fresh launch that signed itself in gets here, and the server must still be on this
+// account's lists. Anything else leaves the person on the list.
+async function autoJoin(){
+ const wanted=account.authorized()&&autoJoins()[account.key()];
+ if(!wanted)return refresh();
+ joining=true;publish();
+ try{
+  const fresh=await nativeCall('freshLaunch');
+  if(!fresh)joining=false;
+  const id=account.key();await refresh();
+  const host=origin=>{try{return new URL(origin).hostname;}catch{return '';}};
+  const row=[...state.servers.rows,...state.instances.rows].find(item=>item.origin&&host(item.origin)===host(wanted));
+  if(row&&joining&&account.authorized()&&account.key()===id)await nativeCall('connect',{origin:row.origin});
+ }catch{}finally{joining=false;publish();}
+}
+const publish=()=>{Object.assign(state,account.view());state.autoJoin=account.authorized()?autoJoins()[account.key()]||'':'';if(joining)state.accountBusy=true;void nativeCall('publicAccount',{account:state.account}).catch(()=>{});notify({...state});return {...state};};
 const credential=()=>account.credential();
 async function refresh(){
  if(!account.authorized())return publish();
@@ -30,7 +53,7 @@ export async function init(changed){
  notify=changed;
  account=new CompanyAccount({client,toSession:companySession,publicAccount,file:'native',vault:{writeEncrypted:async()=>true,readEncrypted:async()=>{const s=await nativeCall('restore');return s?companySession(client.signed(s)):null;},remove:async()=>nativeCall('clear')},changed:()=>publish(),provider:(name,signal)=>provider(name,signal),microsoft:async signal=>{const cancel=()=>nativeCall('cancelMicrosoft');signal.addEventListener('abort',cancel,{once:true});try{return client.signed(await nativeCall('microsoft'));}finally{signal.removeEventListener('abort',cancel);}}});
  connections=new Connections({origin:API_ORIGIN,credential});instances=new Instances({origin:API_ORIGIN,credential});
- publish();await account.restore();if(account.authorized())await refresh();
+ publish();await account.restore();if(account.authorized())await autoJoin();
  window.addEventListener('focus',()=>{if(account.authorized()&&Date.now()-lastRefresh>10000)void refresh();});
  setInterval(()=>{if(account.authorized()&&Date.now()<pollDeadline&&state.instances.rows.some(row=>row.state==='pending'))void refresh();},15000);
 }
@@ -56,7 +79,8 @@ export async function call(name,...args){
  case 'finish':await account.finish(...args);return refresh();
  case 'provider':await account.signIn(args[0]);return refresh();
  case 'providers':return client.providers();case 'checkUsername':return client.usernameAvailable(args[0]);
- case 'cancelAccount':account.cancel();await nativeCall('cancelAccount');return publish();
+ case 'setAutoJoin':return setAutoJoin(args[0]);
+ case 'cancelAccount':joining=false;account.cancel();await nativeCall('cancelAccount');return publish();
  case 'signOut':await account.signOut();state.servers={state:'idle',rows:[]};state.instances={state:'idle',rows:[]};return publish();
  case 'view':state.view=args[0];if(state.view==='create')await plans();return publish();
  case 'refresh':case 'instances':case 'retry':return refresh();case 'plans':return plans();

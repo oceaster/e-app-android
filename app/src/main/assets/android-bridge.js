@@ -7,4 +7,4 @@ const listeners=new Set();let controller;
 const ready=import('./android-controller.mjs').then(m=>{controller=m;return m.init(s=>listeners.forEach(fn=>fn(s)));});
 const invoke=(name,...args)=>ready.then(()=>controller.call(name,...args));
 window.eServerSetup={theme:'system',onState(fn){listeners.add(fn);return()=>listeners.delete(fn);}};
-for(const name of ['state','connect','backToServers','view','refresh','addServer','removeServer','instances','plans','createInstance','renameInstance','changePlan','checkUsername','accountRequest','deleteInstance','leaveInstance','retry','download','applyUpdate','login','provider','providers','finish','cancelAccount','signOut','themeRefresh'])window.eServerSetup[name]=(...args)=>invoke(name,...args);
+for(const name of ['state','connect','backToServers','view','refresh','addServer','removeServer','instances','setAutoJoin','plans','createInstance','renameInstance','changePlan','checkUsername','accountRequest','deleteInstance','leaveInstance','retry','download','applyUpdate','login','provider','providers','finish','cancelAccount','signOut','themeRefresh'])window.eServerSetup[name]=(...args)=>invoke(name,...args);
