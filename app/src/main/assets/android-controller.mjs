@@ -8,7 +8,7 @@ let notify=()=>{},account,connections,instances;
 let pollDeadline=0,lastRefresh=0;
 let state={version:'0.1.0 Android',phase:'setup',view:'servers',theme:'system',servers:{state:'idle',rows:[]},instances:{state:'idle',rows:[],available:true},plans:{loaded:false,rows:[]}};
 // AUTO JOIN: one server per account, kept on this phone. `joining` holds the wait line on screen.
-let joining=false;
+let joining=false,starting=true;
 const autoJoins=()=>{try{return JSON.parse(localStorage.getItem('auto-join'))||{};}catch{return {};}};
 function setAutoJoin(value){
  account.require();const chosen=autoJoins();
@@ -20,23 +20,47 @@ function setAutoJoin(value){
 async function autoJoin(){
  const wanted=account.authorized()&&autoJoins()[account.key()];
  if(!wanted)return refresh();
- joining=true;publish();
+ joining=true;
  try{
   const fresh=await nativeCall('freshLaunch');
   if(!fresh)joining=false;
   const id=account.key();await refresh();
   const host=origin=>{try{return new URL(origin).hostname;}catch{return '';}};
   const row=[...state.servers.rows,...state.instances.rows].find(item=>item.origin&&host(item.origin)===host(wanted));
-  if(row&&joining&&account.authorized()&&account.key()===id)await nativeCall('connect',{origin:row.origin});
+  const up=row&&joining&&await nativeCall('probe',{origin:row.origin}).then(answer=>answer.ok,()=>false);
+  if(up&&joining&&account.authorized()&&account.key()===id)await nativeCall('connect',{origin:row.origin});
  }catch{}finally{joining=false;publish();}
 }
-const publish=()=>{Object.assign(state,account.view());state.autoJoin=account.authorized()?autoJoins()[account.key()]||'':'';if(joining)state.accountBusy=true;void nativeCall('publicAccount',{account:state.account}).catch(()=>{});notify({...state});return {...state};};
+const publish=()=>{Object.assign(state,account.view());state.autoJoin=account.authorized()?autoJoins()[account.key()]||'':'';if(joining||starting)state.accountBusy=true;void nativeCall('publicAccount',{account:state.account}).catch(()=>{});notify({...state});return {...state};};
 const credential=()=>account.credential();
+// A provider picture is a web address, which this page may not load. Native code fetches it and
+// answers a PNG, without holding up the sign-in; until then, and if it never comes, the face is
+// the Minecraft head, then the letter, as on every other surface.
+const pictures=new Map();
+let pictureSource='';
+function loadPicture(source){
+ if(!source||pictures.get(source))return;
+ pictures.set(source,'');
+ void nativeCall('picture',{url:source}).catch(()=>null).then(picture=>{
+  if(!picture){pictures.delete(source);return;}
+  pictures.set(source,picture);
+  const held=account.session?.account;
+  if(held&&!held.picture&&pictureSource===source){held.picture=picture;publish();}
+ });
+}
+async function hydratePicture(next){
+ const source=next?.picture;
+ pictureSource='';
+ if(!source||source.startsWith('data:image/png;base64,'))return next;
+ pictureSource=source;loadPicture(source);
+ return {...next,picture:pictures.get(source)||null};
+}
 async function refresh(){
  if(!account.authorized())return publish();
  lastRefresh=Date.now();
+ if(!account.session.account.picture)loadPicture(pictureSource);
  state.servers={...state.servers,state:'loading'};state.instances={...state.instances,state:'loading'};publish();
- await Promise.all([connections.list().then(v=>state.servers={state:'ready',rows:v.connections}).catch(e=>state.servers={state:'error',rows:[],error:e.message}),instances.list().then(v=>state.instances={state:'ready',available:true,rows:v.instances}).catch(e=>state.instances={state:'error',available:e.code!=='instances_unavailable',rows:[],error:e.message})]);return publish();
+ await Promise.all([connections.list().then(v=>state.servers={state:'ready',rows:v.connections}).catch(e=>state.servers={...state.servers,state:'error',error:e.message}),instances.list().then(v=>state.instances={state:'ready',available:true,rows:v.instances}).catch(e=>state.instances={...state.instances,state:'error',available:e.code!=='instances_unavailable',error:e.message})]);return publish();
 }
 async function refreshTheme(){if(account.authorized())try{const result=await client.settings(credential());state.theme=result.settings?.theme||'system';}catch{}return publish();}
 async function provider(name,signal){
@@ -51,13 +75,21 @@ async function provider(name,signal){
 }
 export async function init(changed){
  notify=changed;
- account=new CompanyAccount({client,toSession:companySession,publicAccount,file:'native',vault:{writeEncrypted:async()=>true,readEncrypted:async()=>{const s=await nativeCall('restore');return s?companySession(client.signed(s)):null;},remove:async()=>nativeCall('clear')},changed:()=>publish(),provider:(name,signal)=>provider(name,signal),microsoft:async signal=>{const cancel=()=>nativeCall('cancelMicrosoft');signal.addEventListener('abort',cancel,{once:true});try{return client.signed(await nativeCall('microsoft'));}finally{signal.removeEventListener('abort',cancel);}}});
+ account=new CompanyAccount({client,toSession:companySession,publicAccount,file:'native',hydrateAccount:hydratePicture,vault:{writeEncrypted:async()=>true,readEncrypted:async()=>{const s=await nativeCall('restore');return s?companySession(client.signed(s)):null;},remove:async()=>nativeCall('clear')},changed:()=>publish(),provider:(name,signal)=>provider(name,signal),microsoft:async signal=>{const cancel=()=>nativeCall('cancelMicrosoft');signal.addEventListener('abort',cancel,{once:true});try{return client.signed(await nativeCall('microsoft'));}finally{signal.removeEventListener('abort',cancel);}}});
  connections=new Connections({origin:API_ORIGIN,credential});instances=new Instances({origin:API_ORIGIN,credential});
- publish();await account.restore();if(account.authorized())await autoJoin();
+ publish();
+ try{
+  await account.restore();
+  // A session the service has not refused is still good: try again before asking for a password.
+  for(let turn=0;turn<2&&starting&&account.error&&!account.authorized()&&await nativeCall('restore');turn++){
+   await new Promise(resolve=>setTimeout(resolve,2000));
+   if(starting){account.error='';await account.restore();}
+  }
+ }finally{starting=false;const joined=account.authorized()?autoJoin():null;publish();await joined;}
  window.addEventListener('focus',()=>{if(account.authorized()&&Date.now()-lastRefresh>10000)void refresh();});
  setInterval(()=>{if(account.authorized()&&Date.now()<pollDeadline&&state.instances.rows.some(row=>row.state==='pending'))void refresh();},15000);
 }
-async function plans(){try{const p=await instances.plans();state.plans={...p,loaded:true,rows:p.plans};}catch(e){state.plans={loaded:true,rows:[],error:e.message};}return publish();}
+async function plans(){try{const p=await instances.plans();state.plans={...p,loaded:true,rows:p.plans};}catch(e){state.plans={...state.plans,loaded:true,error:e.message};}return publish();}
 async function accountRequest(method,...args){
  const token=credential();let value;
  switch(method){
@@ -66,7 +98,7 @@ async function accountRequest(method,...args){
  case 'settings':value=await client.settings(token);break;
  case 'saveSettings':value=await client.saveSettings(token,args[0],args[1]);state.theme=value.settings?.theme||'system';publish();break;
  case 'languages':return client.settingsLanguages();
- case 'profile':account.session.account=await client.updateProfile(token,args[0]);publish();break;
+ case 'profile':account.session.account=await hydratePicture(await client.updateProfile(token,args[0]));publish();break;
  case 'password':await account.run(()=>client.setPassword(token,args[0],true));break;
  case 'link':await account.signIn(args[0]);break;
  default:throw Error('This account action is unavailable.');
@@ -80,7 +112,7 @@ export async function call(name,...args){
  case 'provider':await account.signIn(args[0]);return refresh();
  case 'providers':return client.providers();case 'checkUsername':return client.usernameAvailable(args[0]);
  case 'setAutoJoin':return setAutoJoin(args[0]);
- case 'cancelAccount':joining=false;account.cancel();await nativeCall('cancelAccount');return publish();
+ case 'cancelAccount':joining=starting=false;account.cancel();await nativeCall('cancelAccount');return publish();
  case 'signOut':await account.signOut();state.servers={state:'idle',rows:[]};state.instances={state:'idle',rows:[]};return publish();
  case 'view':state.view=args[0];if(state.view==='create')await plans();return publish();
  case 'refresh':case 'instances':case 'retry':return refresh();case 'plans':return plans();

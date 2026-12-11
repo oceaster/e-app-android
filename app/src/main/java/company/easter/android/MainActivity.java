@@ -289,6 +289,7 @@ public final class MainActivity extends Activity {
    case "fetch":value=requestAt(p.getString("url"),p.optString("method","GET"),p.optString("body",""),false,generation);break;
    case "restore":value=saved==null?JSONObject.NULL:sanitized(saved);break;
    case "freshLaunch":value=freshLaunch&&origin.isEmpty();freshLaunch=false;break;
+   case "picture":{String png=ProfilePicture.load(p.getString("url"));value=png==null?JSONObject.NULL:png;break;}
    case "publicAccount":publicAccount=p.optJSONObject("account");value=true;break;
    case "microsoft":value=microsoft.signIn(MainActivity.this,generation);break;
    case "cancelMicrosoft":microsoft.cancel();value=true;break;

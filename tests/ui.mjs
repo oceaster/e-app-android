@@ -9,9 +9,10 @@ await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
 try{
  const page=await browser.newPage({viewport:{width:360,height:780}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.addInitScript(()=>{const account={id:999,username:'fixture-owner',displayName:'Fixture Owner',passwordRequired:false,providers:[]};let rows=[{id:'fixture-connection',origin:'https://fixture.example',label:'Fixture server'}];const instance={id:'fixture-instance',displayName:'Fixture instance',domain:'fixture.example',role:'owner',state:'active'};
+ await page.addInitScript(()=>{const account={picture:'https://lh3.googleusercontent.com/fixture',id:999,username:'fixture-owner',displayName:'Fixture Owner',passwordRequired:false,providers:[]};let rows=[{id:'fixture-connection',origin:'https://fixture.example',label:'Fixture server'}];const instance={id:'fixture-instance',displayName:'Fixture instance',domain:'fixture.example',role:'owner',state:'active'};
  window.AndroidHost={call(id,op,payload){const p=JSON.parse(payload);let value=null;
-  if(op==='probe')value={ok:true};
+  if(op==='picture')value='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  if(op==='probe')value={ok:sessionStorage.down!=='yes'};
   if(op==='restore'&&sessionStorage.signedIn)value={account,session:{token:'android-session',expiresAt:new Date(Date.now()+3600000).toISOString()}};
   if(op==='freshLaunch')value=sessionStorage.fresh==='yes';
   if(op==='connect'){sessionStorage.connected=(sessionStorage.connected||'')+p.origin+' ';value=true;}
@@ -22,8 +23,11 @@ try{
    else if(path.endsWith('/instances'))body={instances:[instance]};
    else if(path.endsWith('/instances/fixture-instance')&&p.method==='PATCH'){Object.assign(instance,JSON.parse(p.body));body={instance};}
    else if(path.endsWith('/instance-plans'))body={configured:true,mode:'test',plans:[{key:'fixture',name:'Fixture plan',monthlyPence:3999,currency:'USD'}]};
+   if(window.unstable&&/instances|connections/.test(path)){status=503;body={error:'unavailable'};}
    value={status,body:JSON.stringify(body)};}
-  setTimeout(()=>window.__nativeReply(id,{value,error:null}),0);
+  const slow=op==='fetch'&&sessionStorage.slow&&new URL(p.url).pathname.endsWith('/accounts/me');
+  const dropped=slow&&Number(sessionStorage.slow)>1;if(slow)sessionStorage.slow=Number(sessionStorage.slow)-1||'';
+  setTimeout(()=>window.__nativeReply(id,dropped?{error:'dropped'}:{value,error:null}),slow?800:0);
  }};});
  await page.goto(`http://127.0.0.1:${server.address().port}/shell.html`);
  await page.getByRole('textbox',{name:'Username or Email'}).waitFor();
@@ -39,6 +43,15 @@ try{
  await page.getByRole('button',{name:'Rename Fixture instance',exact:true}).click();await page.locator('#rename-name').fill('Renamed instance');await page.getByRole('button',{name:'Save name',exact:true}).click();await page.getByRole('button',{name:'Rename Renamed instance',exact:true}).waitFor();
  await page.locator('#server-add').click();await page.locator('#add-origin').fill('https://second-fixture.example');await page.locator('#add-name').fill('Second fixture');await page.locator('#add-submit').click();await page.getByRole('button',{name:'Remove Second fixture',exact:true}).waitFor();
  await page.locator('#instance-create').click();await page.locator('#plan-list input[type=radio]').waitFor();assert.equal(await page.locator('#create-submit').isEnabled(),true);await page.locator('#create-cancel').click();
+ await page.locator('#account-pill .web-account-face.has-picture').waitFor();
+ // An unstable connection disables what it must; nothing leaves the screen.
+ const rows=await page.locator('#server-list .server-row').count();
+ await page.evaluate(()=>{window.unstable=true;return window.eServerSetup.refresh();});
+ assert.equal(await page.locator('#instance-create').isVisible(),true);assert.equal(await page.locator('#instance-create').isDisabled(),true);
+ assert.equal(await page.locator('#server-list .server-row').count(),rows);
+ assert.equal(await page.locator('.server-rename').first().isDisabled(),true);
+ await page.evaluate(()=>{window.unstable=false;return window.eServerSetup.refresh();});
+ assert.equal(await page.locator('#instance-create').isEnabled(),true);assert.equal(await page.locator('.server-rename').first().isEnabled(),true);
  // Auto Join: choosing it never connects; only a fresh launch that signed itself in does.
  const auto=page.locator('#server-list .server-row').first().locator('.server-auto-join');
  assert.equal(await auto.textContent(),'Auto Join');await auto.click();
@@ -51,7 +64,14 @@ try{
  const relaunch=async fresh=>{await page.evaluate(f=>{sessionStorage.signedIn='yes';sessionStorage.connected='';sessionStorage.fresh=f;},fresh);await page.reload();await off.waitFor();};
  assert.equal(await connected(),'');
  await relaunch('yes');assert.equal((await connected()).trim(),'https://fixture.example');
+ await page.evaluate(()=>{sessionStorage.down='yes';});await relaunch('yes');assert.equal(await connected(),'','a server that does not answer leaves the list');await page.evaluate(()=>{sessionStorage.down='';});
  await relaunch('no');assert.equal(await connected(),'','a recreated view stays on the list');
+ // A slow or dropped restore is a wait, never a sign-in form.
+ await page.evaluate(()=>{sessionStorage.slow='3';sessionStorage.signedIn='yes';});
+ await page.reload();await page.locator('#account-panel[data-busy=true]').waitFor();
+ assert.equal(await page.locator('#account-root').isVisible(),false);
+ for(let i=0;i<200&&!await off.isVisible();i++){assert.equal(await page.locator('#account-root').isVisible(),false,'no sign-in form while restoring');await page.waitForTimeout(50);}
+ await off.waitFor();
  await off.click();await page.waitForFunction(()=>!document.querySelector('.server-auto-join[data-on=true]'));
  assert.equal(await page.evaluate(()=>localStorage.getItem('auto-join')),'{}');
  assert.deepEqual(errors,[]);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.screenshot({path:'build/android-servers-360.png',fullPage:true});
