@@ -32,6 +32,7 @@ public final class MainActivity extends Activity {
  final ExecutorService network=Executors.newFixedThreadPool(4);
  WebView setup,remote; LinearLayout root; String token=""; volatile String origin=""; JSONObject saved;
  ValueCallback<Uri[]> files; PermissionRequest media; boolean mediaPermissionPending;
+ View fullscreen; WebChromeClient.CustomViewCallback fullscreenClosed;
  final Map<String,WebSocketClient> sockets=new ConcurrentHashMap<>();
  final MicrosoftSignIn microsoft=new MicrosoftSignIn();
  JSONObject publicAccount;
@@ -89,7 +90,7 @@ public final class MainActivity extends Activity {
    }
    @Override public boolean onShowFileChooser(WebView view,ValueCallback<Uri[]> callback,FileChooserParams params){if(files!=null)files.onReceiveValue(null);files=callback;Updater.choosingFile=true;try{startActivityForResult(params.createIntent(),41);}catch(Exception e){files.onReceiveValue(null);files=null;}return true;}
    @Override public void onPermissionRequest(PermissionRequest request){runOnUiThread(()->{
-    if(w!=remote||!sameOrigin(request.getOrigin().toString(),origin)){request.deny();return;}
+    if(w!=remote||!mayRecord(request)){request.deny();return;}
     ArrayList<String> missing=new ArrayList<>();
     for(String resource:request.getResources()){
      String permission=mediaPermission(resource);
@@ -103,12 +104,37 @@ public final class MainActivity extends Activity {
     mediaPermissionPending=true;
     requestPermissions(missing.toArray(new String[0]),42);
    });}
+   // A video's full-screen button: Android hands over the picture and the app shows it.
+   @Override public void onShowCustomView(View view,CustomViewCallback callback){
+    if(w!=remote||fullscreen!=null){callback.onCustomViewHidden();return;}
+    fullscreen=view;fullscreenClosed=callback;view.setBackgroundColor(0xff000000);
+    addContentView(view,new FrameLayout.LayoutParams(-1,-1));root.setVisibility(View.INVISIBLE);
+    getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+   }
+   @Override public void onHideCustomView(){leaveFullscreen();}
    @Override public void onPermissionRequestCanceled(PermissionRequest request){
     if(media==request)media=null;
    }
   });return w;
  }
  @Override public void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);Updater.choosingFile=false;if(request==41&&files!=null){files.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result,data));files=null;}if(request==43&&result==RESULT_OK&&data!=null&&downloadUrl!=null){final Uri destination=data.getData();final String source=downloadUrl;downloadUrl=null;network.execute(()->download(source,destination));}}
+ void leaveFullscreen(){
+  if(fullscreen==null)return;
+  View view=fullscreen;WebChromeClient.CustomViewCallback closed=fullscreenClosed;fullscreen=null;fullscreenClosed=null;
+  ((ViewGroup)view.getParent()).removeView(view);root.setVisibility(View.VISIBLE);
+  getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+  getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+  closed.onCustomViewHidden();
+ }
+ /** The server's own pages may use the camera and microphone; the Harness frame only records voice messages. */
+ boolean mayRecord(PermissionRequest request){
+  String from=request.getOrigin().toString();
+  if(sameOrigin(from,origin))return true;
+  if(!sameOrigin(from,harnessOrigin(origin)))return false;
+  for(String resource:request.getResources())if(!PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource))return false;
+  return true;
+ }
  static String mediaPermission(String resource){
   if(PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource))return android.Manifest.permission.CAMERA;
   if(PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource))return android.Manifest.permission.RECORD_AUDIO;
@@ -237,13 +263,29 @@ public final class MainActivity extends Activity {
     if(headEnd>=0)html=html.substring(0,headEnd)+sheet+html.substring(headEnd);
    }
    in=new ByteArrayInputStream(html.getBytes("UTF-8"));}
-   else {final HttpURLConnection connection=c;in=new FilterInputStream(in){@Override public void close()throws IOException{super.close();connection.disconnect();}};}
+   else {
+    final HttpURLConnection connection=c;
+    final long start=status==206?rangeStart(c.getHeaderField("Content-Range")):0;
+    in=new FilterInputStream(in){
+     // WebView skips to the start of a requested range by itself. The server has already done
+     // that for a 206, so that first skip is counted and nothing is thrown away.
+     long skipped=0;
+     @Override public long skip(long n)throws IOException{if(skipped<start){long step=Math.min(n,start-skipped);skipped+=step;return step;}return super.skip(n);}
+     // A part's own size would be read as the whole file's and refuse a later start.
+     @Override public int available()throws IOException{return start>0?0:super.available();}
+     @Override public void close()throws IOException{super.close();connection.disconnect();}
+    };
+   }
    return new WebResourceResponse(type,"UTF-8",status,"Response",headers,in);
   }catch(Exception e){
    // The page itself could not be fetched: show what went wrong, not a line of grey text.
    if(request.isForMainFrame()){failedUrl=url;showingError=true;WebResourceResponse page=ConnectionError.page(this,e,address);if(page!=null)return page;}
    return new WebResourceResponse("text/plain","UTF-8",502,"Unavailable",Collections.emptyMap(),new ByteArrayInputStream("The e-server could not be reached.".getBytes()));
   }
+ }
+ /** The first byte of `bytes 100-200/300`, or 0. */
+ static long rangeStart(String range){
+  try{return Long.parseLong(range.substring(range.indexOf(' ')+1,range.indexOf('-')).trim());}catch(Exception e){return 0;}
  }
  void download(String source,Uri destination){try{HttpURLConnection c=(HttpURLConnection)new URL(source).openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout(30000);c.setRequestProperty("X-Easter-Desktop","e-server/1");String cookies=CookieManager.getInstance().getCookie(source);if(cookies!=null)c.setRequestProperty("Cookie",cookies);try{if(c.getResponseCode()!=200)throw new IOException();try(InputStream in=c.getInputStream();OutputStream out=getContentResolver().openOutputStream(destination)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}}finally{c.disconnect();}runOnUiThread(()->Toast.makeText(this,"File saved.",Toast.LENGTH_LONG).show());}catch(Exception e){runOnUiThread(()->Toast.makeText(this,"The file could not be saved. Try again.",Toast.LENGTH_LONG).show());}}
  @Override public void onUserInteraction(){
@@ -276,8 +318,9 @@ public final class MainActivity extends Activity {
    @Override public void onError(Exception error){socketEvent(owner,requester,id,"error",JSONObject.NULL);}
   };socket.setConnectionLostTimeout(30);sockets.put(key,socket);socket.connect();
  }
- void home(){media=null;for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null){root.removeView(remote);remote.destroy();remote=null;}origin="";setup.setVisibility(View.VISIBLE);}
+ void home(){leaveFullscreen();media=null;for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null){root.removeView(remote);remote.destroy();remote=null;}origin="";setup.setVisibility(View.VISIBLE);}
  @Override public void onBackPressed(){
+  if(fullscreen!=null){leaveFullscreen();return;}
   WebView view=remote;
   if(view==null){setup.evaluateJavascript("window.eServerSetup.view('servers')",null);return;}
   String url=view.getUrl();
