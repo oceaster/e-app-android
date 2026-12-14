@@ -40,7 +40,7 @@ public final class MainActivity extends Activity {
  volatile boolean freshLaunch=false;
  static boolean started=false;
  String deviceId;
- final Handler clock=new Handler(Looper.getMainLooper());long lastInteraction=SystemClock.elapsedRealtime(),pinDeadline=0;String downloadUrl;
+ final Handler clock=new Handler(Looper.getMainLooper());long lastActivitySignal;String downloadUrl;
  /** Whether the remote view shows the connection error page, and the address that failed. */
  volatile boolean showingError=false;volatile String failedUrl="";
  /** A changed network (Wi-Fi back, Tailscale switched on) retries a page that could not be reached. */
@@ -53,7 +53,6 @@ public final class MainActivity extends Activity {
   clock.postDelayed(retryError,1500);
  }
  final Runnable retryError=()->{if(showingError&&remote!=null&&!failedUrl.isEmpty())remote.loadUrl(failedUrl,Collections.singletonMap("X-Easter-Desktop","e-server/1"));};
- final Runnable idleCheck=new Runnable(){public void run(){checkIdle();clock.postDelayed(this,30000);}};
  @Override public void onCreate(Bundle state){super.onCreate(state);freshLaunch=(state==null||!started)&&getIntent().getData()==null;started=true;getWindow().setStatusBarColor(0xff111113);getWindow().setNavigationBarColor(0xff111113);
   root=new LinearLayout(this);root.setOrientation(1);setContentView(root);
   setup=web();setup.addJavascriptInterface(new Bridge(),"AndroidHost");root.addView(setup,new LinearLayout.LayoutParams(-1,0,1));
@@ -68,7 +67,7 @@ public final class MainActivity extends Activity {
    @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){return !r.getUrl().toString().startsWith(HOME);}
   });
   deviceId=getSharedPreferences("device",0).getString("id","");if(deviceId.isEmpty()){deviceId=UUID.randomUUID().toString();getSharedPreferences("device",0).edit().putString("id",deviceId).apply();}
-  restore();setup.loadUrl(HOME+"shell.html");handle(getIntent());clock.postDelayed(idleCheck,30000);Updater.schedule(this);try{getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(retryOnNetwork);}catch(Exception ignored){}
+  restore();setup.loadUrl(HOME+"shell.html");handle(getIntent());Updater.schedule(this);try{getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(retryOnNetwork);}catch(Exception ignored){}
  }
  WebResourceResponse empty(){return new WebResourceResponse("text/plain","UTF-8",404,"Not Found",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
  WebView web(){WebView w=new WebView(this);w.setBackgroundColor(0xff111113);WebSettings s=w.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setMediaPlaybackRequiresUserGesture(true);s.setUserAgentString(s.getUserAgentString()+" EasterAndroid/0.1.0");
@@ -145,7 +144,7 @@ public final class MainActivity extends Activity {
   return !candidate.isEmpty()&&!address.isEmpty()&&(candidate.equals(address)||candidate.equals(harnessOrigin(address)));
  }
  void external(String url){try{Uri u=Uri.parse(url);if("https".equals(u.getScheme())&&u.getUserInfo()==null)startActivity(new Intent(Intent.ACTION_VIEW,u));}catch(Exception e){Toast.makeText(this,"No browser could open this link.",Toast.LENGTH_LONG).show();}}
- void connect(String address)throws Exception{String checked=server(address);if(token.isEmpty())throw new Exception("Sign in before choosing an e-server.");runOnUiThread(()->{home();lastInteraction=SystemClock.elapsedRealtime();origin=checked;setup.setVisibility(View.GONE);remote=web();CookieManager.getInstance().setAcceptThirdPartyCookies(remote,false);root.addView(remote,new LinearLayout.LayoutParams(-1,0,1));
+ void connect(String address)throws Exception{String checked=server(address);if(token.isEmpty())throw new Exception("Sign in before choosing an e-server.");runOnUiThread(()->{home();origin=checked;setup.setVisibility(View.GONE);remote=web();CookieManager.getInstance().setAcceptThirdPartyCookies(remote,false);root.addView(remote,new LinearLayout.LayoutParams(-1,0,1));
   remote.setOverScrollMode(View.OVER_SCROLL_NEVER);
   remote.setDownloadListener((url,agent,disposition,mime,length)->{if(!sameOrigin(url,origin)){external(url);return;}downloadUrl=url;Updater.choosingFile=true;Intent choose=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime==null?"application/octet-stream":mime).putExtra(Intent.EXTRA_TITLE,URLUtil.guessFileName(url,disposition,mime));startActivityForResult(choose,43);});
   remote.setWebViewClient(new WebViewClient(){
@@ -169,7 +168,6 @@ public final class MainActivity extends Activity {
     if(view!=remote||!url.equals(view.getUrl())||!sameOrigin(url,checked))return;
     String path=Uri.parse(url).getPath();
     String pin=pinSession(checked);
-    if(pinDeadline!=0&&!pin.isEmpty()){pinDeadline=0;lastInteraction=SystemClock.elapsedRealtime();}
     if(publicAccount!=null)view.evaluateJavascript("window.__eappAccount="+publicAccount+";window.dispatchEvent(new CustomEvent('e-app:account',{detail:window.__eappAccount}));",null);
     if("/desktop/chrome/".equals(path)){
      if(!inChrome)view.clearHistory();
@@ -248,8 +246,14 @@ public final class MainActivity extends Activity {
   }
  }
  void download(String source,Uri destination){try{HttpURLConnection c=(HttpURLConnection)new URL(source).openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout(30000);c.setRequestProperty("X-Easter-Desktop","e-server/1");String cookies=CookieManager.getInstance().getCookie(source);if(cookies!=null)c.setRequestProperty("Cookie",cookies);try{if(c.getResponseCode()!=200)throw new IOException();try(InputStream in=c.getInputStream();OutputStream out=getContentResolver().openOutputStream(destination)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}}finally{c.disconnect();}runOnUiThread(()->Toast.makeText(this,"File saved.",Toast.LENGTH_LONG).show());}catch(Exception e){runOnUiThread(()->Toast.makeText(this,"The file could not be saved. Try again.",Toast.LENGTH_LONG).show());}}
- void checkIdle(){if(remote==null)return;long now=SystemClock.elapsedRealtime();if(pinDeadline!=0){if(now>=pinDeadline)home();return;}if(now-lastInteraction>=1800000){String address=origin;CookieManager.getInstance().setCookie(address,"sec_session=; Max-Age=0; Path=/; Secure; HttpOnly");CookieManager.getInstance().flush();try{connect(address);pinDeadline=now+600000;}catch(Exception e){home();}}}
- @Override public void onUserInteraction(){super.onUserInteraction();if(pinDeadline==0)lastInteraction=SystemClock.elapsedRealtime();}
+ @Override public void onUserInteraction(){
+  super.onUserInteraction();
+  long now=SystemClock.elapsedRealtime();
+  if(remote!=null&&now-lastActivitySignal>=1000){
+   lastActivitySignal=now;
+   remote.evaluateJavascript("window.dispatchEvent(new Event('easter:session-activity'))",null);
+  }
+ }
  static String socketKey(String requester,String id){return requester+"#"+id;}
  void socketEvent(WebView owner,String requester,String id,String kind,Object data){
   try{
@@ -272,13 +276,13 @@ public final class MainActivity extends Activity {
    @Override public void onError(Exception error){socketEvent(owner,requester,id,"error",JSONObject.NULL);}
   };socket.setConnectionLostTimeout(30);sockets.put(key,socket);socket.connect();
  }
- void home(){media=null;for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null){root.removeView(remote);remote.destroy();remote=null;}origin="";pinDeadline=0;setup.setVisibility(View.VISIBLE);}
+ void home(){media=null;for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null){root.removeView(remote);remote.destroy();remote=null;}origin="";setup.setVisibility(View.VISIBLE);}
  @Override public void onBackPressed(){
   WebView view=remote;
   if(view==null){setup.evaluateJavascript("window.eServerSetup.view('servers')",null);return;}
   String url=view.getUrl();
   if(url!=null&&sameOrigin(url,origin)&&"/desktop/chrome/".equals(Uri.parse(url).getPath())){
-   view.evaluateJavascript("window.eServerMobileBack?window.eServerMobileBack():null",result->{
+   view.evaluateJavascript("document.querySelector('#server-pin-lock[open]')?'handled':window.eServerMobileBack?window.eServerMobileBack():null",result->{
     if(remote!=view||"\"handled\"".equals(result))return;
     if("\"chooser\"".equals(result))home();
     else backInView(view);
@@ -316,8 +320,8 @@ public final class MainActivity extends Activity {
   Updater.soon(getApplicationContext());
  }
  @Override protected void onPause(){super.onPause();if(remote!=null)remote.onPause();}
- @Override protected void onResume(){super.onResume();checkIdle();if(remote!=null)remote.onResume();}
- @Override protected void onDestroy(){clock.removeCallbacks(idleCheck);clock.removeCallbacks(retryError);try{getSystemService(ConnectivityManager.class).unregisterNetworkCallback(retryOnNetwork);}catch(Exception ignored){}clock.removeCallbacks(updatePoll);microsoft.cancel();network.shutdownNow();for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null)remote.destroy();setup.destroy();super.onDestroy();}
+ @Override protected void onResume(){super.onResume();if(remote!=null){remote.onResume();remote.evaluateJavascript("window.dispatchEvent(new Event('easter:session-check'))",null);}}
+ @Override protected void onDestroy(){clock.removeCallbacks(retryError);try{getSystemService(ConnectivityManager.class).unregisterNetworkCallback(retryOnNetwork);}catch(Exception ignored){}clock.removeCallbacks(updatePoll);microsoft.cancel();network.shutdownNow();for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null)remote.destroy();setup.destroy();super.onDestroy();}
  @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);handle(i);}
  void handle(Intent i){if(i.getData()!=null&&"e-server".equals(i.getData().getScheme())){String address=i.getData().getQueryParameter("server");new AlertDialog.Builder(this).setTitle("Connect to e-server?").setMessage(address).setPositiveButton("Connect",(d,n)->{try{connect(address);}catch(Exception e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();}}).setNegativeButton("Cancel",null).show();}}
  javax.crypto.SecretKey key()throws Exception{KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);if(!ks.containsAlias("company-session")){KeyGenerator g=KeyGenerator.getInstance("AES","AndroidKeyStore");g.init(new KeyGenParameterSpec.Builder("company-session",KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT).setBlockModes("GCM").setEncryptionPaddings("NoPadding").build());g.generateKey();}return (javax.crypto.SecretKey)ks.getKey("company-session",null);}
