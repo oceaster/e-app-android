@@ -54,7 +54,30 @@ public final class MainActivity extends Activity {
   clock.postDelayed(retryError,1500);
  }
  final Runnable retryError=()->{if(showingError&&remote!=null&&!failedUrl.isEmpty())remote.loadUrl(failedUrl,Collections.singletonMap("X-Easter-Desktop","e-server/1"));};
- @Override public void onCreate(Bundle state){super.onCreate(state);freshLaunch=(state==null||!started)&&getIntent().getData()==null;started=true;getWindow().setStatusBarColor(0xff111113);getWindow().setNavigationBarColor(0xff111113);
+ // HEALTH AND DIAGNOSTICS (android-controller.mjs sends it): the last crash of this app, written by
+ // the default handler as the process dies and handed to the controller on the next launch. Only
+ // the exception's type, message and top frames, never a page or a token.
+ static boolean crashHandlerInstalled=false;
+ void installCrashHandler(){
+  if(crashHandlerInstalled)return;crashHandlerInstalled=true;
+  final Thread.UncaughtExceptionHandler previous=Thread.getDefaultUncaughtExceptionHandler();
+  final File file=new File(getFilesDir(),"crash.json");
+  String version;try{version=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception e){version="";}
+  final String appVersion=version;
+  Thread.setDefaultUncaughtExceptionHandler((thread,error)->{
+   try{JSONArray frames=new JSONArray();StackTraceElement[] trace=error.getStackTrace();for(int i=0;i<Math.min(20,trace.length);i++)frames.put(trace[i].toString());
+    JSONObject crash=new JSONObject().put("kind","crash").put("type",error.getClass().getSimpleName()).put("message",String.valueOf(error.getMessage()).substring(0,Math.min(500,String.valueOf(error.getMessage()).length())))
+     .put("frames",frames).put("version",appVersion).put("os","Android "+Build.VERSION.RELEASE).put("arch",Build.SUPPORTED_ABIS.length>0?Build.SUPPORTED_ABIS[0]:"");
+    try(FileOutputStream out=new FileOutputStream(file)){out.write(crash.toString().getBytes("UTF-8"));}}catch(Throwable ignored){}
+   if(previous!=null)previous.uncaughtException(thread,error);
+  });
+ }
+ Object takeCrash(){
+  File file=new File(getFilesDir(),"crash.json");if(!file.exists())return JSONObject.NULL;
+  try(FileInputStream in=new FileInputStream(file)){byte[] bytes=new byte[(int)Math.min(file.length(),65536)];int read=in.read(bytes);return new JSONObject(new String(bytes,0,Math.max(read,0),"UTF-8"));}
+  catch(Exception e){return JSONObject.NULL;}finally{file.delete();}
+ }
+ @Override public void onCreate(Bundle state){super.onCreate(state);installCrashHandler();freshLaunch=(state==null||!started)&&getIntent().getData()==null;started=true;getWindow().setStatusBarColor(0xff111113);getWindow().setNavigationBarColor(0xff111113);
   root=new LinearLayout(this);root.setOrientation(1);setContentView(root);
   setup=web();setup.addJavascriptInterface(new Bridge(),"AndroidHost");root.addView(setup,new LinearLayout.LayoutParams(-1,0,1));
   setup.setWebViewClient(new WebViewClient(){
@@ -391,6 +414,7 @@ public final class MainActivity extends Activity {
    case "fetch":value=requestAt(p.getString("url"),p.optString("method","GET"),p.optString("body",""),false,generation);break;
    case "restore":value=saved==null?JSONObject.NULL:sanitized(saved);break;
    case "freshLaunch":value=freshLaunch&&origin.isEmpty();freshLaunch=false;break;
+   case "takeCrash":value=takeCrash();break;
    case "picture":{String png=ProfilePicture.load(p.getString("url"));value=png==null?JSONObject.NULL:png;break;}
    case "publicAccount":publicAccount=p.optJSONObject("account");value=true;break;
    case "microsoft":Updater.signingInUntil=System.currentTimeMillis()+600000;try{value=microsoft.signIn(MainActivity.this,generation);}finally{Updater.signingInUntil=0;}break;

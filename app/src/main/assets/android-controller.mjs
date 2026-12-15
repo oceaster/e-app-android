@@ -33,6 +33,37 @@ async function autoJoin(){
 }
 const publish=()=>{Object.assign(state,account.view());state.autoJoin=account.authorized()?autoJoins()[account.key()]||'':'';if(joining||starting)state.accountBusy=true;void nativeCall('publicAccount',{account:state.account}).catch(()=>{});notify({...state});return {...state};};
 const credential=()=>account.credential();
+// HEALTH AND DIAGNOSTICS (e-cloud api/diagnostics.py): this app's crashes (MainActivity keeps the
+// last one) and this page's uncaught errors, kept on the phone until the person is signed in and
+// sent while their "Send error reports" setting is on. Each distinct problem once, with a count.
+const REPORTS='diagnostics';
+const scrub=(text,limit)=>String(text??'').replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi,'<email>').replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g,'<ip>').replace(/\b(?:Bearer|Basic)\s+[^\s,;]+/gi,'<credential>').replace(/\b[A-Za-z0-9_-]{32,}={0,2}/g,'<token>').slice(0,limit);
+function heldReports(){try{const held=JSON.parse(localStorage.getItem(REPORTS));return Array.isArray(held)?held:[];}catch{return [];}}
+function capture(kind,type,message,frames=[],extra={}){
+ try{
+  const report={surface:'e-app-android',kind,type:scrub(type,120)||'Error',message:scrub(message,500),frames:frames.slice(0,20).map(frame=>scrub(frame,240)),version:scrub(extra.version||state.version,40),os:scrub(extra.os||'Android',60),arch:scrub(extra.arch||'',20),context:{}};
+  const held=heldReports(),key=[report.kind,report.type,...report.frames.slice(0,5),report.frames.length?'':report.message].join('|');
+  const same=held.find(entry=>entry.key===key);
+  if(same)same.count+=1;else if(held.length<50)held.push({key,report,count:1});
+  localStorage.setItem(REPORTS,JSON.stringify(held));
+ }catch{}
+}
+window.addEventListener('error',event=>{const error=event.error;if(!error&&!event.message)return;capture('exception',error?.name||'Error',error?.message||event.message,String(error?.stack||'').split('\n').slice(1).map(line=>line.trim()));});
+window.addEventListener('unhandledrejection',event=>{const reason=event.reason;if(reason?.name==='AbortError')return;capture('exception',reason?.name||'UnhandledRejection',reason?.message||String(reason),String(reason?.stack||'').split('\n').slice(1).map(line=>line.trim()));});
+async function sendReports(){
+ try{
+  const crash=await nativeCall('takeCrash').catch(()=>null);
+  if(crash&&crash.type)capture('crash',crash.type,crash.message,crash.frames||[],crash);
+  const held=heldReports();
+  if(!held.length||!account?.authorized())return;
+  const allowed=await account.errorReportsAllowed().catch(()=>null);
+  if(allowed===false){localStorage.removeItem(REPORTS);return;}
+  if(allowed!==true)return;
+  const reports=held.slice(0,20).map(({report,count})=>({...report,context:{...report.context,occurrences:String(count)}}));
+  if(await account.sendDiagnostics(reports).catch(()=>false))localStorage.setItem(REPORTS,JSON.stringify(heldReports().slice(reports.length)));
+ }catch{}
+}
+setInterval(()=>{void sendReports();},60000);
 // A provider picture is a web address, which this page may not load. Native code fetches it and
 // answers a PNG, without holding up the sign-in; until then, and if it never comes, the face is
 // the Minecraft head, then the letter, as on every other surface.
@@ -86,6 +117,7 @@ export async function init(changed){
    if(starting){account.error='';await account.restore();}
   }
  }finally{starting=false;const joined=account.authorized()?autoJoin():null;publish();await joined;}
+ void sendReports();
  window.addEventListener('focus',()=>{if(account.authorized()&&Date.now()-lastRefresh>10000)void refresh();});
  setInterval(()=>{if(account.authorized()&&Date.now()<pollDeadline&&state.instances.rows.some(row=>row.state==='pending'))void refresh();},15000);
 }
