@@ -9,7 +9,7 @@ await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
 try{
  const page=await browser.newPage({viewport:{width:360,height:780}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.addInitScript(()=>{const account={picture:'https://lh3.googleusercontent.com/fixture',id:999,username:'fixture-owner',displayName:'Fixture Owner',passwordRequired:false,providers:[]};let rows=[{id:'fixture-connection',origin:'https://fixture.example',label:'Fixture server'}];const instance={id:'fixture-instance',displayName:'Fixture instance',domain:'fixture.example',role:'owner',state:'active'};
+ await page.addInitScript(()=>{const account={picture:'https://lh3.googleusercontent.com/fixture',id:999,username:'fixture-owner',displayName:'Fixture Owner',passwordRequired:false,providers:[]};let rows=[{id:'fixture-connection',origin:'https://fixture.example',label:'Fixture server'}];const instance={id:'fixture-instance',displayName:'Fixture instance',domain:'fixture.example',role:'owner',rank:'owner',ownerName:'Fixture Owner',plan:{key:'plus',name:'Plus'},usage:{aiUsedNano:2e9,aiTotalNano:8e9,storageUsed:5e9,storageTotal:5e10},state:'active'};const invited={id:'guild',displayName:'Guild',role:'pending',ownerName:'Ada',inviteId:'i1',state:'active'};let list=[instance,invited];
  window.AndroidHost={call(id,op,payload){const p=JSON.parse(payload);let value=null;
   if(op==='picture')value='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
   if(op==='probe')value={ok:sessionStorage.down!=='yes'};
@@ -20,7 +20,8 @@ try{
    if(path.endsWith('/accounts/me'))body={account};
    else if(path.endsWith('/password/login')){if(JSON.parse(p.body).identifier==='fixture-owner')body={account,session:{token:'android-session',expiresAt:new Date(Date.now()+3600000).toISOString()}};else{body={error:'invalid_credentials'};status=401;}}
    else if(path.endsWith('/connections')){if(p.method==='POST'){const row={id:'added-fixture',...JSON.parse(p.body)};rows.push(row);body={connection:row};}else body={connections:rows};}
-   else if(path.endsWith('/instances'))body={instances:[instance]};
+   else if(path.endsWith('/instances'))body={instances:list};
+   else if(path.endsWith('/instances/guild/invitations')){const sent=JSON.parse(p.body);window.invitationCalls=[...(window.invitationCalls||[]),sent];if(sent.action==='accept')Object.assign(invited,{role:'member',rank:'user',domain:'guild.example',plan:{key:'basic',name:'Basic'}});body={ok:true};}
    else if(path.endsWith('/instances/fixture-instance')&&p.method==='PATCH'){Object.assign(instance,JSON.parse(p.body));body={instance};}
    else if(path.endsWith('/instance-plans'))body={configured:true,mode:'test',plans:[{key:'fixture',name:'Fixture plan',monthlyPence:3999,currency:'USD'}]};
    if(window.unstable&&/instances|connections/.test(path)){status=503;body={error:'unavailable'};}
@@ -39,9 +40,13 @@ try{
  await page.locator('#account-error').filter({hasText:/password|accepted|sign.in/i}).waitFor({timeout:10000});
  assert.deepEqual(errors,[]);await page.screenshot({path:'build/android-signin-360.png',fullPage:true});
  await page.getByRole('textbox',{name:'Username or Email'}).fill('fixture-owner');await page.locator('input[type=password]').first().fill('fixture-password');await page.getByRole('button',{name:'Sign in',exact:true}).click();
- await page.locator('#server-list .server-connect').waitFor();assert.equal(await page.locator('#server-list .server-connect').count(),1,'connection and owned instance share one row');
+ await page.locator('#server-list button.server-connect').waitFor();assert.equal(await page.locator('#server-list .server-row').count(),2,'one server and one invitation');
+ assert.match(await page.locator('[data-instance=fixture-instance]').innerText(),/Plus[\s\S]*Owner · Fixture Owner \(you\)[\s\S]*\$2\.00 \/ \$8\.00[\s\S]*5 GB \/ 50 GB/);
  await page.getByRole('button',{name:'Rename Fixture instance',exact:true}).click();await page.locator('#rename-name').fill('Renamed instance');await page.getByRole('button',{name:'Save name',exact:true}).click();await page.getByRole('button',{name:'Rename Renamed instance',exact:true}).waitFor();
- await page.locator('#server-add').click();await page.locator('#add-origin').fill('https://second-fixture.example');await page.locator('#add-name').fill('Second fixture');await page.locator('#add-submit').click();await page.getByRole('button',{name:'Remove Second fixture',exact:true}).waitFor();
+ assert.equal(await page.locator('#server-add').count(),0,'joining is by invitation only');
+ await page.screenshot({path:'build/android-invitation-360.png',fullPage:true});
+ await page.getByRole('button',{name:'Accept',exact:true}).click();await page.getByRole('button',{name:'Leave Guild',exact:true}).waitFor();
+ assert.deepEqual(await page.evaluate(()=>window.invitationCalls),[{action:'accept',inviteId:'i1'}]);
  await page.locator('#instance-create').click();await page.locator('#plan-list input[type=radio]').waitFor();assert.equal(await page.locator('#create-submit').isEnabled(),true);await page.locator('#create-cancel').click();
  await page.locator('#account-pill .web-account-face.has-picture').waitFor();
  // An unstable connection disables what it must; nothing leaves the screen.
@@ -75,5 +80,5 @@ try{
  await off.click();await page.waitForFunction(()=>!document.querySelector('.server-auto-join[data-on=true]'));
  assert.equal(await page.evaluate(()=>localStorage.getItem('auto-join')),'{}');
  assert.deepEqual(errors,[]);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.screenshot({path:'build/android-servers-360.png',fullPage:true});
- console.log('PASS: 360px sign-in, refusal, sign-in success, merged instances, rename, add server, plans, no overflow or page exceptions');
+ console.log('PASS: 360px sign-in, refusal, sign-in success, merged instances, rename, invitation, plans, no overflow or page exceptions');
 }finally{await browser.close();server.close();}

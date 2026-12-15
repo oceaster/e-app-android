@@ -26,7 +26,7 @@ async function autoJoin(){
   if(!fresh)joining=false;
   const id=account.key();await refresh();
   const host=origin=>{try{return new URL(origin).hostname;}catch{return '';}};
-  const row=[...state.servers.rows,...state.instances.rows].find(item=>item.origin&&host(item.origin)===host(wanted));
+  const row=state.instances.rows.find(item=>item.role!=='pending'&&item.origin&&host(item.origin)===host(wanted));
   const up=row&&joining&&await nativeCall('probe',{origin:row.origin}).then(answer=>answer.ok,()=>false);
   if(up&&joining&&account.authorized()&&account.key()===id)await nativeCall('connect',{origin:row.origin});
  }catch{}finally{joining=false;publish();}
@@ -156,6 +156,7 @@ export async function call(name,...args){
  case 'renameInstance':{const instance=await instances.rename(...args);await refresh();return {ok:true,instance};}
  case 'changePlan':{const instance=await instances.changePlan(...args);await refresh();return {ok:true,instance};}
  case 'deleteInstance':if(!confirm('Delete this e-server and cancel its plan at the end of the paid period?'))return {ok:false};await instances.remove(args[0]);await refresh();return {ok:true};
+ case 'invitation':try{return await instances.invitation(...args);}finally{await refresh();}
  case 'leaveInstance':if(!confirm('Leave this e-server and remove your records on it?'))return {ok:false};await instances.leave(args[0]);await refresh();return {ok:true};
  case 'accountRequest':return accountRequest(...args);
  default:throw Error('This action is unavailable in this Android build.');
