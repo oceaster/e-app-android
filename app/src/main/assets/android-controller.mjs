@@ -165,6 +165,7 @@ export async function call(name,...args){
  case 'createInstance':{const result=await instances.create(args[0]);pollDeadline=Date.now()+600000;if(result.checkout)await nativeCall('external',{url:result.checkout});await refresh();return {ok:true,...result};}
  case 'renameInstance':{const instance=await instances.rename(...args);await refresh();return {ok:true,instance};}
  case 'changePlan':{const instance=await instances.changePlan(...args);await refresh();return {ok:true,instance};}
+ case 'paymentMethod':await nativeCall('external',{url:await instances.paymentMethod(args[0])});return {ok:true};
  case 'deleteInstance':if(!confirm('Delete this e-server and cancel its plan at the end of the paid period?'))return {ok:false};await instances.remove(args[0]);await refresh();return {ok:true};
  case 'invitation':try{return await instances.invitation(...args);}finally{await refresh();}
  case 'leaveInstance':if(!confirm('Leave this e-server and remove your records on it?'))return {ok:false};await instances.leave(args[0]);await refresh();return {ok:true};
