@@ -12,6 +12,8 @@ try{
  await page.addInitScript(()=>{const account={picture:'https://lh3.googleusercontent.com/fixture',id:999,username:'fixture-owner',displayName:'Fixture Owner',passwordRequired:false,providers:[]};let rows=[{id:'fixture-connection',origin:'https://fixture.example',label:'Fixture server'}];const instance={id:'fixture-instance',displayName:'Fixture instance',domain:'fixture.example',role:'owner',rank:'owner',ownerName:'Fixture Owner',plan:{key:'plus',name:'Plus'},usage:{aiUsedNano:2e9,aiTotalNano:8e9,storageUsed:5e9,storageTotal:5e10},state:'active'};const invited={id:'guild',displayName:'Guild',role:'pending',ownerName:'Ada',inviteId:'i1',state:'active'};let list=[instance,invited];
  window.AndroidHost={call(id,op,payload){const p=JSON.parse(payload);let value=null;
   if(op==='picture')value='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  if(op==='app')value={version:'9.8.7',update:false};
+  if(op==='applyUpdate')window.applied=(window.applied||0)+1;
   if(op==='probe')value={ok:sessionStorage.down!=='yes'};
   if(op==='restore'&&sessionStorage.signedIn)value={account,session:{token:'android-session',expiresAt:new Date(Date.now()+3600000).toISOString()}};
   if(op==='freshLaunch')value=sessionStorage.fresh==='yes';
@@ -49,6 +51,15 @@ try{
  await page.screenshot({path:'build/android-invitation-360.png',fullPage:true});
  await page.getByRole('button',{name:'Accept',exact:true}).click();await page.getByRole('button',{name:'Leave Guild',exact:true}).waitFor();
  assert.deepEqual(await page.evaluate(()=>window.invitationCalls),[{action:'accept',inviteId:'i1'}]);
+ // An update that waits says so on the list, with the way to install it, and the version is the app's own.
+ assert.equal(await page.locator('#version').textContent(),'9.8.7 Android');
+ assert.equal(await page.locator('#update-ready').isVisible(),false);
+ await page.evaluate(()=>window.__appState({version:'9.8.7',update:true}));
+ assert.equal(await page.locator('#update-ready').isVisible(),true);
+ assert.ok((await page.locator('#update-ready').boundingBox()).y<(await page.locator('#server-list').boundingBox()).y,'above the list');
+ await page.screenshot({path:'build/android-update-360.png',fullPage:true});
+ await page.getByRole('button',{name:'Install now and close e-app'}).click();assert.equal(await page.evaluate(()=>window.applied),1);
+ await page.evaluate(()=>window.__appState({version:'9.8.7',update:false}));assert.equal(await page.locator('#update-ready').isVisible(),false);
  await page.locator('#instance-create').click();await page.locator('#plan-list input[type=radio]').waitFor();assert.equal(await page.locator('#create-submit').isEnabled(),true);await page.locator('#create-cancel').click();
  await page.locator('#account-pill .web-account-face.has-picture').waitFor();
  // An unstable connection disables what it must; nothing leaves the screen.

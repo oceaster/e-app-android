@@ -6,7 +6,7 @@ import {serverOrigin} from './android-security.mjs';
 const client=new AccountClient({client:'e-app-android/0.1.0'});
 let notify=()=>{},account,connections,instances;
 let pollDeadline=0,lastRefresh=0;
-let state={version:'0.1.0 Android',phase:'setup',view:'servers',theme:'system',servers:{state:'idle',rows:[]},instances:NO_LIST,plans:{loaded:false,rows:[]}};
+let state={version:'',update:'',phase:'setup',view:'servers',theme:'system',servers:{state:'idle',rows:[]},instances:NO_LIST,plans:{loaded:false,rows:[]}};
 // AUTO JOIN: one server per account, kept on this phone. `joining` holds the wait line on screen.
 let joining=false,starting=true;
 const autoJoins=()=>{try{return JSON.parse(localStorage.getItem('auto-join'))||{};}catch{return {};}};
@@ -114,8 +114,19 @@ async function provider(name,signal){
  while(Date.now()<end){if(signal.aborted)throw Error('Sign-in cancelled.');await new Promise(r=>setTimeout(r,2000));const result=await client.attempt('/v2/accounts/providers/finish',{method:'POST',signal,body:{flow:flow.flow,verifier,client:client.client}});if(!result.pending)return client.signed(result);}
  throw Error('Sign-in expired. Try again.');
 }
+// UPDATES (Updater.java). The app installs one by itself once it is left. When Android will not let it,
+// this line, the same one desktop shows, is how the person finds out and installs it.
+function tellApp({version,update}){if(version)state.version=version+' Android';state.update=update?'ready':'';}
+window.__appState=app=>{tellApp(app);if(account)publish();};
 export async function init(changed){
  notify=changed;
+ const apply=document.querySelector('#apply-update');if(apply){
+  apply.textContent='Install now and close e-app';
+  // Above the list: below it, a phone with a few servers never shows it.
+  const line=document.querySelector('#update-ready');apply.style.marginTop='10px';line.style.marginBottom='24px';
+  document.querySelector('#account-panel').prepend(line);
+ }
+ await nativeCall('app').then(tellApp,()=>{});
  account=new CompanyAccount({client,toSession:companySession,publicAccount,file:'native',hydrateAccount:hydratePicture,vault:{writeEncrypted:async()=>true,readEncrypted:async()=>{const s=await nativeCall('restore');return s?companySession(client.signed(s)):null;},remove:async()=>nativeCall('clear')},changed:()=>publish(),provider:(name,signal)=>provider(name,signal),microsoft:async signal=>{const cancel=()=>nativeCall('cancelMicrosoft');signal.addEventListener('abort',cancel,{once:true});try{return client.signed(await nativeCall('microsoft'));}finally{signal.removeEventListener('abort',cancel);}}});
  connections=new Connections({origin:API_ORIGIN,credential});instances=new Instances({origin:API_ORIGIN,credential});
  publish();
@@ -158,6 +169,7 @@ export async function call(name,...args){
  case 'signOut':if(account.authorized())keepList(String(account.key()),null);await account.signOut();state.servers={state:'idle',rows:[]};state.instances=NO_LIST;return publish();
  case 'view':state.view=args[0];if(state.view==='create')await plans();return publish();
  case 'refresh':case 'instances':case 'retry':return refresh();case 'plans':return plans();
+ case 'applyUpdate':await nativeCall('applyUpdate');return publish();
  case 'connect':account.require();return nativeCall('connect',{origin:args[0]});
  case 'backToServers':return call('view','servers');
  case 'addServer':{const origin=serverOrigin(args[0].origin);const found=await nativeCall('probe',{origin});if(!found.ok)throw Error('No e-server answered at that address.');const row=await connections.add({...args[0],origin});await refresh();return {ok:true,row};}

@@ -123,13 +123,16 @@ final class Updater {
  }
 
  /** Hand the APK to Android, if nothing live would be cut and the app may install. */
- static void install(Context context,File apk)throws Exception{
+ static void install(Context context,File apk)throws Exception{install(context,apk,false);}
+ /** The person asked for it, so it does not wait until e-app is left. */
+ static void installNow(Context context)throws Exception{File apk=prepare(context);ready=apk!=null;if(apk!=null)install(context,apk,true);}
+ private static void install(Context context,File apk,boolean asked)throws Exception{
   // Not while e-app is in front (an install ends its process), except to show a confirmation Android
   // asked for. Android 14's commitSessionAfterInstallConstraintsAreMet was tried and dropped: on an
   // API 34 emulator a session committed with "not in foreground" was still not installed three
   // minutes after the app was left (measured 2026-12-11), while a plain commit from the job is.
   boolean asking=foreground&&wantsConfirmation(context);
-  if(liveWork()||(foreground&&!asking)){Log.i(TAG,"Update ready; waiting until e-app is not in use.");return;}
+  if(!asked&&(liveWork()||(foreground&&!asking))){Log.i(TAG,"Update ready; waiting until e-app is not in use.");return;}
   if(!context.getPackageManager().canRequestPackageInstalls()){Log.i(TAG,"Update ready; installs from e-app are not allowed yet.");return;}
   PackageInstaller installer=context.getPackageManager().getPackageInstaller();
   for(PackageInstaller.SessionInfo own:installer.getMySessions())try{installer.abandonSession(own.getSessionId());}catch(Exception ignored){}

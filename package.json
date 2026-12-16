@@ -3,6 +3,6 @@
  "version":"0.1.0",
  "private":true,
  "type":"module",
- "scripts":{"test":"node tests/ui.mjs && node tests/remote.mjs"},
+ "scripts":{"test":"python3 scripts/sync-ui.py --check && node tests/ui.mjs && node tests/remote.mjs"},
  "devDependencies":{"playwright":"1.61.1"}
 }

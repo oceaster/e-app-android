@@ -3,6 +3,7 @@ package company.easter.android;
 import android.content.*;
 import android.content.pm.PackageInstaller;
 import android.util.Log;
+import android.widget.Toast;
 
 /** Android's answer to an install. A confirmation is shown at once if e-app is in front, else at its next start. */
 public final class UpdateReceiver extends BroadcastReceiver {
@@ -15,6 +16,9 @@ public final class UpdateReceiver extends BroadcastReceiver {
    Log.i(Updater.TAG,"Android asked to confirm the update.");
   }else if(status==PackageInstaller.STATUS_SUCCESS){
    Updater.clean(context,null);
-  }else Log.w(Updater.TAG,"Update install failed: "+status+" "+intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
+  }else{
+   if(Updater.foreground&&status!=PackageInstaller.STATUS_FAILURE_ABORTED)Toast.makeText(context,status==PackageInstaller.STATUS_FAILURE_BLOCKED?"This phone blocked the e-app update. Allow installs from e-app in your phone's security settings.":"The e-app update could not be installed. Try again.",Toast.LENGTH_LONG).show();
+   Log.w(Updater.TAG,"Update install failed: "+status+" "+intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
+  }
  }
 }

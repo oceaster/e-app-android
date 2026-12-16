@@ -68,12 +68,18 @@ it holds no data of its own: the session and everything else live on the e-serve
 - **The first time:** Android asks once to allow installs from e-app. It may also ask the person to
   confirm the first update, if e-app was installed from a browser. That confirmation appears the
   next time e-app is open. After that, updates are silent on Android 12 and later.
+- **Never silent:** while a newer release waits, the first screen says so with a button that installs
+  it at once (the line desktop e-app shows). It asks for the install permission if that is missing,
+  and a refusal by the phone is shown.
 - **Bootstrapping:** 0.1.8 and earlier have no updater. Install the first release with it by hand.
 - **Testing:** in debuggable builds only, a folder at `files/update-feed` (holding `latest`, plus
   `vX.Y.Z/Easter-e-app-Android.apk` and `SHA256SUMS`) replaces GitHub, so two debug builds can update
   each other on an emulator.
 
 ## Shared UI
+
+`npm test` starts with `python3 scripts/sync-ui.py --check`, which fails and names the files when
+this app's screens are not the ones in the desktop checkout.
 
 Synchronize from a reviewed desktop checkout with `python3 scripts/sync-ui.py /path/to/e-app`.
 UPSTREAM.txt records its commit. Shared assets are copied, never fetched at runtime.

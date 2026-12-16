@@ -377,8 +377,17 @@ public final class MainActivity extends Activity {
   final Context app=getApplicationContext();
   network.execute(()->{
    Updater.check(app,gap,true);
+   tellSetup();
    if(Updater.ready&&!getPackageManager().canRequestPackageInstalls())runOnUiThread(this::askInstallPermission);
   });
+ }
+ JSONObject appState()throws Exception{return new JSONObject().put("version",Updater.installedName(this)).put("update",Updater.ready);}
+ /** The setup page shows a waiting update; it is told after every look. */
+ void tellSetup(){try{String js="window.__appState&&window.__appState("+appState()+")";runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())setup.evaluateJavascript(js,null);});}catch(Exception ignored){}}
+ /** The person pressed the button: install now, or ask for what Android still needs first. */
+ void applyUpdate()throws Exception{
+  if(!getPackageManager().canRequestPackageInstalls()){runOnUiThread(()->{installPermissionAsked=false;askInstallPermission();});return;}
+  Updater.installNow(getApplicationContext());
  }
  void askInstallPermission(){
   if(installPermissionAsked||isFinishing()||!Updater.foreground)return;
@@ -427,6 +436,8 @@ public final class MainActivity extends Activity {
    case "fetch":value=requestAt(p.getString("url"),p.optString("method","GET"),p.optString("body",""),false,generation);break;
    case "restore":value=saved==null?JSONObject.NULL:sanitized(saved);break;
    case "freshLaunch":value=freshLaunch&&origin.isEmpty();freshLaunch=false;break;
+   case "app":value=appState();break;
+   case "applyUpdate":applyUpdate();value=true;break;
    case "takeCrash":value=takeCrash();break;
    case "picture":{String png=ProfilePicture.load(p.getString("url"));value=png==null?JSONObject.NULL:png;break;}
    case "publicAccount":publicAccount=p.optJSONObject("account");value=true;break;
