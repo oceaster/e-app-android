@@ -24,7 +24,9 @@ try{
    else if(path.endsWith('/instances/guild/invitations')){const sent=JSON.parse(p.body);window.invitationCalls=[...(window.invitationCalls||[]),sent];if(sent.action==='accept')Object.assign(invited,{role:'member',rank:'user',domain:'guild.example',plan:{key:'basic',name:'Basic'}});body={ok:true};}
    else if(path.endsWith('/instances/fixture-instance')&&p.method==='PATCH'){Object.assign(instance,JSON.parse(p.body));body={instance};}
    else if(path.endsWith('/instance-plans'))body={configured:true,mode:'test',plans:[{key:'fixture',name:'Fixture plan',monthlyPence:3999,currency:'USD'}]};
-   if(window.unstable&&/instances|connections/.test(path)){status=503;body={error:'unavailable'};}
+   if(path.endsWith('/instances')&&sessionStorage.odd==='yes')body={};
+   if(path.endsWith('/instances')&&sessionStorage.none==='yes')body={instances:[]};
+   if((window.unstable||sessionStorage.cut==='yes')&&/instances|connections/.test(path)){status=503;body={error:'unavailable'};}
    value={status,body:JSON.stringify(body)};}
   const slow=op==='fetch'&&sessionStorage.slow&&new URL(p.url).pathname.endsWith('/accounts/me');
   const dropped=slow&&Number(sessionStorage.slow)>1;if(slow)sessionStorage.slow=Number(sessionStorage.slow)-1||'';
@@ -71,6 +73,22 @@ try{
  await relaunch('yes');assert.equal((await connected()).trim(),'https://fixture.example');
  await page.evaluate(()=>{sessionStorage.down='yes';});await relaunch('yes');assert.equal(await connected(),'','a server that does not answer leaves the list');await page.evaluate(()=>{sessionStorage.down='';});
  await relaunch('no');assert.equal(await connected(),'','a recreated view stays on the list');
+ // The list never says "none" unless the service did. The last known list is there at once.
+ const look=()=>page.evaluate(()=>({state:document.querySelector('#client-servers').dataset.state,empty:!document.querySelector('#servers-empty').hidden,rows:document.querySelectorAll('.server-row').length,old:document.querySelector('#instances-error').hidden?'':document.querySelector('#instances-error-text').textContent}));
+ const reopen=async set=>{await page.evaluate(values=>{for(const [key,value] of Object.entries(values))sessionStorage[key]=value;},set);await page.reload();};
+ const watchEmpty=()=>page.addInitScript(()=>{document.addEventListener('DOMContentLoaded',()=>new MutationObserver(()=>{const empty=document.querySelector('#servers-empty'),pane=document.querySelector('#client-servers');if(empty&&!empty.hidden&&!pane.hidden)window.saidEmpty=true;}).observe(document.body,{subtree:true,attributes:true,childList:true}));});
+ await watchEmpty();
+ const known=(await look()).rows;assert.ok(known>0);
+ await reopen({cut:'yes',signedIn:'yes',fresh:'no'});await page.locator('#instances-error').waitFor();
+ let seen=await look();assert.equal(seen.rows,known,'the saved list survives a service that cannot be reached');assert.match(seen.old,/could not be updated/);
+ assert.equal(await page.locator('.server-connect:not(:disabled)').count()>0,true);
+ await page.screenshot({path:'build/android-saved-360.png',fullPage:true});
+ assert.equal(await page.evaluate(()=>!!window.saidEmpty),false);
+ await page.evaluate(()=>localStorage.removeItem('e-servers'));await reopen({cut:'',odd:'yes'});
+ await page.locator('#servers-error').waitFor();seen=await look();assert.deepEqual([seen.state,seen.empty],['error',false],'an unreadable answer is a failure');
+ assert.equal(await page.evaluate(()=>!!window.saidEmpty),false);
+ await reopen({odd:'',none:'yes'});await page.locator('#servers-empty').waitFor();assert.equal((await look()).state,'empty');
+ await reopen({none:''});await off.waitFor();
  // A slow or dropped restore is a wait, never a sign-in form.
  await page.evaluate(()=>{sessionStorage.slow='3';sessionStorage.signedIn='yes';});
  await page.reload();await page.locator('#account-panel[data-busy=true]').waitFor();

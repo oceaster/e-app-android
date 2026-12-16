@@ -1,12 +1,12 @@
 import {AccountClient,companySession,publicAccount,API_ORIGIN} from './vendor/account-ui/account-client.mjs';
 import {CompanyAccount} from './company.mjs';
 import {Connections} from './connections.mjs';
-import {Instances} from './instances.mjs';
+import {Instances,NO_LIST,beginList,answeredList,failedList,savedList} from './instances.mjs';
 import {serverOrigin} from './android-security.mjs';
 const client=new AccountClient({client:'e-app-android/0.1.0'});
 let notify=()=>{},account,connections,instances;
 let pollDeadline=0,lastRefresh=0;
-let state={version:'0.1.0 Android',phase:'setup',view:'servers',theme:'system',servers:{state:'idle',rows:[]},instances:{state:'idle',rows:[],available:true},plans:{loaded:false,rows:[]}};
+let state={version:'0.1.0 Android',phase:'setup',view:'servers',theme:'system',servers:{state:'idle',rows:[]},instances:NO_LIST,plans:{loaded:false,rows:[]}};
 // AUTO JOIN: one server per account, kept on this phone. `joining` holds the wait line on screen.
 let joining=false,starting=true;
 const autoJoins=()=>{try{return JSON.parse(localStorage.getItem('auto-join'))||{};}catch{return {};}};
@@ -86,12 +86,22 @@ async function hydratePicture(next){
  pictureSource=source;loadPicture(source);
  return {...next,picture:pictures.get(source)||null};
 }
+// This phone's copy of the server list, per account (see instances.cjs): on screen at once, and while
+// the service cannot be reached. Removed when the person signs out.
+const savedLists=()=>{try{return JSON.parse(localStorage.getItem('e-servers'))||{};}catch{return {};}};
+function keepList(id,list){
+ try{const all=savedLists();if(list)all[id]={at:list.at,rows:list.rows};else delete all[id];localStorage.setItem('e-servers',JSON.stringify(all));}catch{}
+}
+let listTurn=0;
 async function refresh(){
  if(!account.authorized())return publish();
+ const id=String(account.key()),turn=++listTurn;
+ // Only the newest question may answer, and only for the person who is still signed in.
+ const current=()=>turn===listTurn&&account.authorized()&&String(account.key())===id;
  lastRefresh=Date.now();
  if(!account.session.account.picture)loadPicture(pictureSource);
- state.servers={...state.servers,state:'loading'};state.instances={...state.instances,state:'loading'};publish();
- await Promise.all([connections.list().then(v=>state.servers={state:'ready',rows:v.connections}).catch(e=>state.servers={...state.servers,state:'error',error:e.message}),instances.list().then(v=>state.instances={state:'ready',available:true,rows:v.instances}).catch(e=>state.instances={...state.instances,state:'error',available:e.code!=='instances_unavailable',error:e.message})]);return publish();
+ state.servers={...state.servers,state:'loading'};state.instances=beginList(state.instances,id,savedList(savedLists(),id));publish();
+ await Promise.all([connections.list().then(v=>state.servers={state:'ready',rows:v.connections}).catch(e=>state.servers={...state.servers,state:'error',error:e.message}),instances.list().then(v=>{if(current()){state.instances=answeredList(id,v.instances);keepList(id,state.instances);}},e=>{if(current())state.instances=failedList(state.instances,e);})]);return publish();
 }
 async function refreshTheme(){if(account.authorized())try{const result=await client.settings(credential());state.theme=result.settings?.theme||'system';}catch{}return publish();}
 async function provider(name,signal){
@@ -121,7 +131,7 @@ export async function init(changed){
  window.addEventListener('focus',()=>{if(account.authorized()&&Date.now()-lastRefresh>10000)void refresh();});
  setInterval(()=>{if(account.authorized()&&Date.now()<pollDeadline&&state.instances.rows.some(row=>row.state==='pending'))void refresh();},15000);
 }
-async function plans(){try{const p=await instances.plans();state.plans={...p,loaded:true,rows:p.plans};}catch(e){state.plans={...state.plans,loaded:true,error:e.message};}return publish();}
+async function plans(){state.plans={...state.plans,loaded:false,error:''};publish();try{const p=await instances.plans();state.plans={...p,loaded:true,rows:p.plans};}catch(e){state.plans={...state.plans,loaded:true,error:e.message};}return publish();}
 async function accountRequest(method,...args){
  const token=credential();let value;
  switch(method){
@@ -145,7 +155,7 @@ export async function call(name,...args){
  case 'providers':return client.providers();case 'checkUsername':return client.usernameAvailable(args[0]);
  case 'setAutoJoin':return setAutoJoin(args[0]);
  case 'cancelAccount':joining=starting=false;account.cancel();await nativeCall('cancelAccount');return publish();
- case 'signOut':await account.signOut();state.servers={state:'idle',rows:[]};state.instances={state:'idle',rows:[]};return publish();
+ case 'signOut':if(account.authorized())keepList(String(account.key()),null);await account.signOut();state.servers={state:'idle',rows:[]};state.instances=NO_LIST;return publish();
  case 'view':state.view=args[0];if(state.view==='create')await plans();return publish();
  case 'refresh':case 'instances':case 'retry':return refresh();case 'plans':return plans();
  case 'connect':account.require();return nativeCall('connect',{origin:args[0]});
