@@ -166,7 +166,8 @@ export async function call(name,...args){
  case 'renameInstance':{const instance=await instances.rename(...args);await refresh();return {ok:true,instance};}
  case 'changePlan':{const instance=await instances.changePlan(...args);await refresh();return {ok:true,instance};}
  case 'paymentMethod':await nativeCall('external',{url:await instances.paymentMethod(args[0])});return {ok:true};
- case 'deleteInstance':if(!confirm('Delete this e-server and cancel its plan at the end of the paid period?'))return {ok:false};await instances.remove(args[0]);await refresh();return {ok:true};
+ case 'undoDeleteInstance':{const page=await instances.undo(args[0]);if(page){pollDeadline=Date.now()+600000;await nativeCall('external',{url:page});}await refresh();return {ok:true,payment:!!page};}
+ case 'deleteInstance':if(!confirm('Delete this e-server? It runs until the paid period ends, then switches off. You can undo this until 24 hours after that. Then everything on it, including its Media, is deleted for good.'))return {ok:false};await instances.remove(args[0]);await refresh();return {ok:true};
  case 'invitation':try{return await instances.invitation(...args);}finally{await refresh();}
  case 'leaveInstance':if(!confirm('Leave this e-server and remove your records on it?'))return {ok:false};await instances.leave(args[0]);await refresh();return {ok:true};
  case 'accountRequest':return accountRequest(...args);

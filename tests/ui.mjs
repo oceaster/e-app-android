@@ -65,7 +65,8 @@ try{
  const off=page.locator('.server-auto-join[data-on=true]');await off.waitFor();
  assert.equal(await off.textContent(),'Disable');assert.equal(await off.locator('svg').count(),1);
  const box=await off.boundingBox(),row=await page.locator('#server-list .server-actions').first().boundingBox();
- assert.ok(row.x+row.width-box.x-box.width<16&&Math.abs(box.y-row.y)<8,'auto join sits at the right end of the same row');
+ assert.ok(row.x+row.width-box.x-box.width<16&&box.y>=row.y&&box.y+box.height<=row.y+row.height,'auto join sits at the right end of the actions');
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'the actions wrap rather than scroll');
  await page.screenshot({path:'build/android-autojoin-360.png',fullPage:true});
  const connected=()=>page.evaluate(()=>sessionStorage.connected||'');
  const relaunch=async fresh=>{await page.evaluate(f=>{sessionStorage.signedIn='yes';sessionStorage.connected='';sessionStorage.fresh=f;},fresh);await page.reload();await off.waitFor();};
