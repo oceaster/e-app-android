@@ -91,7 +91,7 @@ public final class MainActivity extends Activity {
    @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){return !r.getUrl().toString().startsWith(HOME);}
   });
   deviceId=getSharedPreferences("device",0).getString("id","");if(deviceId.isEmpty()){deviceId=UUID.randomUUID().toString();getSharedPreferences("device",0).edit().putString("id",deviceId).apply();}
-  restore();setup.loadUrl(HOME+"shell.html");handle(getIntent());Updater.schedule(this);try{getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(retryOnNetwork);}catch(Exception ignored){}
+  restore();setup.loadUrl(HOME+"shell.html");handle(getIntent());keepPush();Updater.schedule(this);try{getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(retryOnNetwork);}catch(Exception ignored){}
  }
  WebResourceResponse empty(){return new WebResourceResponse("text/plain","UTF-8",404,"Not Found",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
  WebView web(){WebView w=new WebView(this);w.setBackgroundColor(0xff111113);WebSettings s=w.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setMediaPlaybackRequiresUserGesture(true);s.setUserAgentString(s.getUserAgentString()+" EasterAndroid/0.1.0");
@@ -215,7 +215,7 @@ public final class MainActivity extends Activity {
   opening=box;addContentView(box,new FrameLayout.LayoutParams(-1,-1));
  }
  void hideOpening(){if(opening!=null){((ViewGroup)opening.getParent()).removeView(opening);opening=null;}}
- void connect(String address)throws Exception{String checked=server(address);if(token.isEmpty())throw new Exception("Sign in before choosing an e-server.");runOnUiThread(()->{home();origin=checked;setup.setVisibility(View.GONE);remote=web();CookieManager.getInstance().setAcceptThirdPartyCookies(remote,false);root.addView(remote,new LinearLayout.LayoutParams(-1,0,1));showOpening();
+ void connect(String address)throws Exception{String checked=server(address);getSharedPreferences("push",0).edit().putBoolean("seen:"+checked,true).apply();if(token.isEmpty())throw new Exception("Sign in before choosing an e-server.");runOnUiThread(()->{home();origin=checked;setup.setVisibility(View.GONE);remote=web();CookieManager.getInstance().setAcceptThirdPartyCookies(remote,false);root.addView(remote,new LinearLayout.LayoutParams(-1,0,1));showOpening();
   remote.setOverScrollMode(View.OVER_SCROLL_NEVER);
   remote.setDownloadListener((url,agent,disposition,mime,length)->{if(!sameOrigin(url,origin)){external(url);return;}downloadUrl=url;Updater.choosingFile=true;Intent choose=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime==null?"application/octet-stream":mime).putExtra(Intent.EXTRA_TITLE,URLUtil.guessFileName(url,disposition,mime));startActivityForResult(choose,43);});
   remote.setWebViewClient(new WebViewClient(){
@@ -355,7 +355,7 @@ public final class MainActivity extends Activity {
   WebView owner=remote;
   String key=socketKey(requester,id);
   if(sockets.containsKey(key))throw new Exception();
-  Map<String,String> headers=new HashMap<>();headers.put("X-Easter-Desktop","e-server/1");headers.put("Origin",requester);String cookies=CookieManager.getInstance().getCookie(address.replaceFirst("^wss:","https:"));if(cookies!=null)headers.put("Cookie",cookies);
+  Map<String,String> headers=new HashMap<>();headers.put("X-Easter-Desktop","e-server/1");headers.put("Origin",requester);if(Push.ready(this))headers.put("User-Agent","EasterAndroid/"+BuildConfigVersion()+" EasterPush/1");String cookies=CookieManager.getInstance().getCookie(address.replaceFirst("^wss:","https:"));if(cookies!=null)headers.put("Cookie",cookies);
   if(protocols!=null&&protocols.length()>0){List<String> names=new ArrayList<>();for(int i=0;i<protocols.length();i++){String name=protocols.getString(i);if(!name.matches("[a-zA-Z0-9_.-]{1,128}"))throw new Exception();names.add(name);}headers.put("Sec-WebSocket-Protocol",String.join(", ",names));}
   WebSocketClient socket=new WebSocketClient(uri,headers){
    @Override public void onOpen(ServerHandshake handshake){socketEvent(owner,requester,id,"open",handshake.getFieldValue("Sec-WebSocket-Protocol"));}
@@ -443,7 +443,33 @@ public final class MainActivity extends Activity {
  @Override protected void onResume(){super.onResume();if(remote!=null){remote.onResume();remote.evaluateJavascript("window.dispatchEvent(new Event('easter:session-check'))",null);}}
  @Override protected void onDestroy(){clock.removeCallbacks(retryError);try{getSystemService(ConnectivityManager.class).unregisterNetworkCallback(retryOnNetwork);}catch(Exception ignored){}clock.removeCallbacks(updatePoll);microsoft.cancel();network.shutdownNow();for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null)remote.destroy();setup.destroy();super.onDestroy();}
  @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);handle(i);}
- void handle(Intent i){if(i.getData()!=null&&"e-server".equals(i.getData().getScheme())){String address=i.getData().getQueryParameter("server");new AlertDialog.Builder(this).setTitle("Connect to e-server?").setMessage(address).setPositiveButton("Connect",(d,n)->{try{connect(address);}catch(Exception e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();}}).setNegativeButton("Cancel",null).show();}}
+ // A woken call (Push): open the server it rings on, but only one this phone has opened before.
+ void answer(Intent i){
+  String call=i.getStringExtra(Push.EXTRA_ORIGIN);if(call==null)return;i.removeExtra(Push.EXTRA_ORIGIN);Push.silence(this);
+  try{String checked=server(call);
+   if(!getSharedPreferences("push",0).getBoolean("seen:"+checked,false)){Toast.makeText(this,"A call came from a server this phone has not opened.",Toast.LENGTH_LONG).show();return;}
+   if(Build.VERSION.SDK_INT>=27){setShowWhenLocked(true);setTurnScreenOn(true);}
+   if(checked.equals(origin)&&remote!=null)return;
+   connect(checked);
+  }catch(Exception e){Toast.makeText(this,e.getMessage()==null?"The call could not be opened.":e.getMessage(),Toast.LENGTH_LONG).show();}
+ }
+ void keepPush(){
+  if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=PackageManager.PERMISSION_GRANTED&&!getSharedPreferences("push",0).getBoolean("asked",false)){
+   getSharedPreferences("push",0).edit().putBoolean("asked",true).apply();requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},47);}
+  if(!token.isEmpty())Push.keep(this,API,token);
+  // Android 14 asks the person before an app that is not the phone app may take over a locked
+  // screen for a call. Ask once, signed in, with the reason; without it a call still rings as a
+  // heads-up notification.
+  if(Build.VERSION.SDK_INT>=34&&!token.isEmpty()&&!getSystemService(NotificationManager.class).canUseFullScreenIntent()&&!getSharedPreferences("push",0).getBoolean("asked-full",false)){
+   getSharedPreferences("push",0).edit().putBoolean("asked-full",true).apply();
+   new AlertDialog.Builder(this).setTitle("Show calls on the lock screen?")
+    .setMessage("Allow e-app to show incoming calls full screen, so a call can wake your phone even when e-app is closed.")
+    .setPositiveButton("Open settings",(d,n)->{try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,Uri.parse("package:"+getPackageName())));}catch(Exception ignored){}})
+    .setNegativeButton("Not now",null).show();
+  }
+ }
+ String BuildConfigVersion(){try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception e){return "0";}}
+ void handle(Intent i){answer(i);if(i.getData()!=null&&"e-server".equals(i.getData().getScheme())){String address=i.getData().getQueryParameter("server");new AlertDialog.Builder(this).setTitle("Connect to e-server?").setMessage(address).setPositiveButton("Connect",(d,n)->{try{connect(address);}catch(Exception e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();}}).setNegativeButton("Cancel",null).show();}}
  javax.crypto.SecretKey key()throws Exception{KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);if(!ks.containsAlias("company-session")){KeyGenerator g=KeyGenerator.getInstance("AES","AndroidKeyStore");g.init(new KeyGenParameterSpec.Builder("company-session",KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT).setBlockModes("GCM").setEncryptionPaddings("NoPadding").build());g.generateKey();}return (javax.crypto.SecretKey)ks.getKey("company-session",null);}
  synchronized void persist()throws Exception{if(saved==null){getSharedPreferences("vault",0).edit().clear().apply();return;}Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.ENCRYPT_MODE,key());getSharedPreferences("vault",0).edit().putString("iv",Base64.encodeToString(c.getIV(),2)).putString("data",Base64.encodeToString(c.doFinal(saved.toString().getBytes("UTF-8")),2)).apply();}
  void restore(){try{android.content.SharedPreferences p=getSharedPreferences("vault",0);String data=p.getString("data","");if(data.isEmpty())return;Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,Base64.decode(p.getString("iv",""),2)));saved=new JSONObject(new String(c.doFinal(Base64.decode(data,2)),"UTF-8"));token=saved.getJSONObject("session").getString("token");}catch(Exception e){saved=null;token="";}}
@@ -459,7 +485,7 @@ public final class MainActivity extends Activity {
   if(!body.isEmpty()){c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");try(OutputStream o=c.getOutputStream()){o.write(body.getBytes("UTF-8"));}}
   try{int status=c.getResponseCode();InputStream stream=status>=400?c.getErrorStream():c.getInputStream();ByteArrayOutputStream bytes=new ByteArrayOutputStream();if(stream!=null)try(InputStream in=stream){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(bytes.size()+n>2097152)throw new IOException();bytes.write(b,0,n);}}
    String raw=bytes.toString("UTF-8");if(handoff){for(Map.Entry<String,List<String>> h:c.getHeaderFields().entrySet())if("Set-Cookie".equalsIgnoreCase(h.getKey()))for(String cookie:h.getValue())CookieManager.getInstance().setCookie(origin,cookie);CookieManager.getInstance().flush();}
-   if(status>=200&&status<300&&!raw.isEmpty()){try{JSONObject doc=new JSONObject(raw);if(doc.optJSONObject("session")!=null&&doc.getJSONObject("session").has("token")){synchronized(MainActivity.this){if(generation!=authGeneration)throw new IOException("Sign-in cancelled.");Updater.signingInUntil=0;saved=doc;token=doc.getJSONObject("session").getString("token");persist();raw=sanitized(doc).toString();}}}catch(JSONException ignored){}}
+   if(status>=200&&status<300&&!raw.isEmpty()){try{JSONObject doc=new JSONObject(raw);if(doc.optJSONObject("session")!=null&&doc.getJSONObject("session").has("token")){synchronized(MainActivity.this){if(generation!=authGeneration)throw new IOException("Sign-in cancelled.");Updater.signingInUntil=0;saved=doc;token=doc.getJSONObject("session").getString("token");persist();Push.keep(MainActivity.this,API,token);raw=sanitized(doc).toString();}}}catch(JSONException ignored){}}
    return new JSONObject().put("status",status).put("body",raw);
   }finally{c.disconnect();}
  }
@@ -475,7 +501,7 @@ public final class MainActivity extends Activity {
    case "publicAccount":publicAccount=p.optJSONObject("account");value=true;break;
    case "microsoft":Updater.signingInUntil=System.currentTimeMillis()+600000;try{value=microsoft.signIn(MainActivity.this,generation);}finally{Updater.signingInUntil=0;}break;
    case "cancelMicrosoft":microsoft.cancel();value=true;break;
-   case "clear":synchronized(MainActivity.this){String previous=token;authGeneration++;token="";saved=null;persist();revoke(previous);}runOnUiThread(()->{home();CookieManager.getInstance().removeAllCookies(null);CookieManager.getInstance().flush();});value=true;break;
+   case "clear":synchronized(MainActivity.this){String previous=token;authGeneration++;token="";saved=null;persist();Push.forget(MainActivity.this,API,previous);revoke(previous);}runOnUiThread(()->{home();CookieManager.getInstance().removeAllCookies(null);CookieManager.getInstance().flush();});value=true;break;
    case "cancelAccount":Updater.signingInUntil=0;synchronized(MainActivity.this){authGeneration++;}microsoft.cancel();value=true;break;
    case "probe":{String address=server(p.getString("origin"));HttpURLConnection c=(HttpURLConnection)new URL(address+"/healthz").openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(8000);c.setReadTimeout(8000);c.setRequestProperty("X-Easter-Desktop","e-server/1");try{boolean ok=false;if(c.getResponseCode()==200)try(InputStream in=c.getInputStream()){byte[] b=new byte[64];int length=in.read(b);ok=length>0&&new String(b,0,length,"UTF-8").trim().toLowerCase(Locale.ROOT).startsWith("ok");}value=new JSONObject().put("ok",ok);}finally{c.disconnect();}break;}
    case "connect":connect(p.getString("origin"));value=true;break;

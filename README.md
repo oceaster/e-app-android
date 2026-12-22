@@ -21,10 +21,20 @@ adb -s DEVICE_SERIAL install -r build/e-app-debug.apk
 adb -s DEVICE_SERIAL shell am start -n company.easter.android/.MainActivity
 ```
 
-The fallback build uses checksum-pinned ECJ when javac is absent. Debug signing keys
-stay in ignored build/. Keep that key locally to update an existing debug install.
-Android Studio can open the included Gradle project with JDK 17 and Gradle 8.9.
-The command-line SDK build is the build verified in this workspace.
+Since 0.1.25 `scripts/build.sh` drives Gradle (the pinned wrapper, Gradle 8.11.1, checks the
+distribution's SHA-256) on Java 21, because Firebase Cloud Messaging is an AAR tree the old
+aapt/ECJ/d8 line could not link. It needs `app/google-services.json` from the Firebase project
+`easter-company-accounts`; that file stays out of Git. Debug builds are still signed with the
+ignored `build/debug.keystore`, so a debug install keeps updating.
+
+## Calls to a closed phone
+
+When signed in, the app keeps its Firebase push address in e-cloud (`PUT /v2/accounts/phones`)
+and then tells its servers `EasterPush/1`, which lets a server show its person as reachable on
+mobile for a week. A call to them makes the server ask e-cloud to ring; the data-only push names
+only the server and the call. `Push.java` shows "Incoming call" (full screen once the person allows
+it; Android 14 asks once), and Answer opens that server, where the call is still ringing. A push
+from a server this phone has never opened is refused. Signing out deletes the address.
 
 ## Direct APK releases
 
