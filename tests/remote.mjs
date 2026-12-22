@@ -93,6 +93,9 @@ try{
  await onDemand.waitForFunction(()=>window.prompts.some(p=>p.action==='socket-send'&&p.data.includes('"type":"report"')));
  assert.ok((await sent()).some(data=>data.includes('"on_demand":true')),'the hello says this app waits to be asked');
  assert.ok((await sent()).some(data=>data.includes('"camera":"granted"')&&data.includes('"microphone":"pending"')),'the permission is reported from what the phone allows');
+ assert.ok(await onDemand.evaluate(()=>window.prompts.some(p=>p.action==='mediaPermission'&&p.ask===true)),'Android is asked at connect, not the camera');
+ await onDemand.evaluate(()=>window.dispatchEvent(new Event('eapp-media-permission')));
+ await onDemand.waitForFunction(()=>window.prompts.some(p=>p.action==='socket-send'&&p.data.includes('"microphone":"denied"')));
  await onDemand.waitForTimeout(200);
  assert.equal(await onDemand.evaluate(()=>window.opened.length),0,'nobody is watching: no camera and no microphone');
  await onDemand.evaluate(()=>window.__androidDispatch({id:window.feedSocket,origin:location.origin,kind:'message',data:JSON.stringify({type:'demand',epoch:'another-connection',on:true})}));

@@ -64,8 +64,12 @@
       if(answer.type!=='welcome')return;epoch=answer.epoch;max=Math.min(max,Number(answer.max_frame_bytes)||max);onDemand=answer.on_demand===true;
       if(onDemand){
        // What the phone already allows, reported without opening the camera or the microphone.
-       let known={};try{known=JSON.parse(prompt('easter-android',JSON.stringify({action:'mediaPermission'}))||'{}');}catch{}
-       report({camera:known.camera?'granted':'pending',microphone:known.microphone?'granted':'pending'});
+       const allowed=ask=>{let known={};try{known=JSON.parse(prompt('easter-android',JSON.stringify({action:'mediaPermission',ask}))||'{}');}catch{}
+        // Before the answer a missing permission is pending; after it, what was not allowed is denied.
+        const no=ask?'pending':'denied';report({camera:known.camera?'granted':no,microphone:known.microphone?'granted':no});};
+       allowed(true);
+       // The person answered Android's question: say what they chose.
+       window.addEventListener('eapp-media-permission',()=>{if(!closed)allowed(false);});
        return;
       }
       // An older e-server, which expects frames from the start.

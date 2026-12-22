@@ -104,7 +104,13 @@ public final class MainActivity extends Activity {
      if(!action.startsWith("socket-")&&!requester.equals(origin)){result.cancel();return true;}
      if(action.equals("device")){result.confirm(deviceId);return true;}
      // Whether the phone already lets e-app use the camera and microphone, asked without opening either.
-     if(action.equals("mediaPermission")){result.confirm(new JSONObject()
+     if(action.equals("mediaPermission")){
+      // Asked at connect, as the camera used to be, but through Android's own question: it opens no device.
+      if(p.optBoolean("ask")){ArrayList<String> missing=new ArrayList<>();
+       for(String permission:new String[]{android.Manifest.permission.CAMERA,android.Manifest.permission.RECORD_AUDIO})
+        if(checkSelfPermission(permission)!=PackageManager.PERMISSION_GRANTED)missing.add(permission);
+       if(!missing.isEmpty()&&!mediaPermissionPending){mediaPermissionPending=true;requestPermissions(missing.toArray(new String[0]),43);}}
+      result.confirm(new JSONObject()
       .put("camera",checkSelfPermission(android.Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED)
       .put("microphone",checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED).toString());return true;}
      if(action.equals("home")){home();result.confirm("true");return true;}
@@ -178,6 +184,7 @@ public final class MainActivity extends Activity {
  }
  @Override public void onRequestPermissionsResult(int request,String[] names,int[] results){
   super.onRequestPermissionsResult(request,names,results);
+  if(request==43){mediaPermissionPending=false;if(remote!=null)remote.evaluateJavascript("window.dispatchEvent(new Event('eapp-media-permission'))",null);return;}
   if(request!=42)return;
   PermissionRequest pending=media;
   media=null;
