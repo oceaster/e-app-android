@@ -367,6 +367,7 @@ public final class MainActivity extends Activity {
  }
  void home(){hideOpening();leaveFullscreen();media=null;for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null){root.removeView(remote);remote.destroy();remote=null;}origin="";setup.setVisibility(View.VISIBLE);}
  @Override public void onBackPressed(){
+  if(updateModal!=null&&updateModal.shown())return;
   if(fullscreen!=null){leaveFullscreen();return;}
   WebView view=remote;
   if(view==null){setup.evaluateJavascript("window.eServerSetup.view('servers')",null);return;}
@@ -389,9 +390,29 @@ public final class MainActivity extends Activity {
   network.execute(()->{
    Updater.check(app,gap,true);
    tellSetup();
-   if(Updater.ready&&!getPackageManager().canRequestPackageInstalls())runOnUiThread(this::askInstallPermission);
+   showUpdate();
   });
  }
+ // A READY UPDATE IS A WINDOW THAT CANNOT BE CLOSED (Owen, 2026-12-22), over every screen.
+ UpdateModal updateModal;
+ static volatile MainActivity shown;
+ void showUpdate(){runOnUiThread(()->{
+  if(!Updater.ready||isFinishing()||isDestroyed())return;
+  if(updateModal==null){String installed;try{installed=Updater.installedName(this);}catch(Exception e){installed="";}
+   updateModal=new UpdateModal(this,installed,()->network.execute(()->{
+    try{
+     if(!getPackageManager().canRequestPackageInstalls()){
+      runOnUiThread(()->{updateModal.ready(null);try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())));}catch(Exception ignored){}});
+      return;
+     }
+     Updater.installNow(getApplicationContext());
+     if(!Updater.ready)runOnUiThread(()->updateModal.ready("gone"));
+    }catch(Exception error){runOnUiThread(()->updateModal.ready("failed"));}
+   }));}
+  updateModal.show();
+ });}
+ /** Android did not install it: the button comes back. */
+ static void updateFailed(){MainActivity activity=shown;if(activity!=null)activity.runOnUiThread(()->{if(activity.updateModal!=null)activity.updateModal.ready("failed");});}
  JSONObject appState()throws Exception{return new JSONObject().put("version",Updater.installedName(this)).put("update",Updater.ready);}
  /** The setup page shows a waiting update; it is told after every look. */
  void tellSetup(){try{String js="window.__appState&&window.__appState("+appState()+")";runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())setup.evaluateJavascript(js,null);});}catch(Exception ignored){}}
@@ -408,7 +429,7 @@ public final class MainActivity extends Activity {
    .setNegativeButton("Not now",null).show();
  }
  @Override protected void onStart(){
-  super.onStart();Updater.foreground=true;
+  super.onStart();Updater.foreground=true;shown=this;showUpdate();
   clock.removeCallbacks(updatePoll);
   lookForUpdate(Updater.wantsConfirmation(this)?0:15*1000);
   clock.postDelayed(updatePoll,5*60*1000);
@@ -448,7 +469,7 @@ public final class MainActivity extends Activity {
    case "restore":value=saved==null?JSONObject.NULL:sanitized(saved);break;
    case "freshLaunch":value=freshLaunch&&origin.isEmpty();freshLaunch=false;break;
    case "app":value=appState();break;
-   case "applyUpdate":applyUpdate();value=true;break;
+   case "applyUpdate":showUpdate();value=true;break;
    case "takeCrash":value=takeCrash();break;
    case "picture":{String png=ProfilePicture.load(p.getString("url"));value=png==null?JSONObject.NULL:png;break;}
    case "publicAccount":publicAccount=p.optJSONObject("account");value=true;break;
