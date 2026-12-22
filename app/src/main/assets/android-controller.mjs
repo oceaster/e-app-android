@@ -151,6 +151,9 @@ async function accountRequest(method,...args){
  case 'settings':value=await client.settings(token);break;
  case 'saveSettings':value=await client.saveSettings(token,args[0],args[1]);state.theme=value.settings?.theme||'system';publish();break;
  case 'languages':return client.settingsLanguages();
+ // Privacy (the shared settings window; e-cloud api/privacy.py).
+ case 'privacy':value=await client.privacy(token);break;
+ case 'privacyAct':{const body=args[0]||{};if(!['mode','key','expire'].includes(body.action))throw Error('Choose a privacy action.');value=await client.privacyAct(token,{action:body.action,...(body.action==='mode'?{mode:body.mode}:{})});break;}
  case 'profile':account.session.account=await hydratePicture(await client.updateProfile(token,args[0]));publish();break;
  case 'password':await account.run(()=>client.setPassword(token,args[0],true));break;
  case 'link':await account.signIn(args[0]);break;
