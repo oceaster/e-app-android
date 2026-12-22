@@ -82,10 +82,14 @@ public final class Push extends FirebaseMessagingService {
 
  @Override public void onMessageReceived(RemoteMessage message) {
   Map<String, String> data = message.getData();
-  if (!"call".equals(data.get("type"))) return;
+  String type = data.get("type");
   String origin = data.get("origin"), call = data.get("call");
   if (origin == null || call == null || !origin.startsWith("https://")) return;
-  ring(this, origin, call);
+  // Only a server this phone has opened may ring it (the same rule MainActivity.answer keeps).
+  try { origin = MainActivity.server(origin); } catch (Exception e) { return; }
+  if (!getSharedPreferences(PREFS, 0).getBoolean("seen:" + origin, false)) return;
+  if ("call".equals(type)) Calls.incoming(this, origin, call);
+  else if ("call-end".equals(type)) Calls.ended(this, call, String.valueOf(data.get("reason")));
  }
 
  static void channel(Context context) {

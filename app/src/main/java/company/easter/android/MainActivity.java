@@ -445,13 +445,27 @@ public final class MainActivity extends Activity {
  @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);handle(i);}
  // A woken call (Push): open the server it rings on, but only one this phone has opened before.
  void answer(Intent i){
-  String call=i.getStringExtra(Push.EXTRA_ORIGIN);if(call==null)return;i.removeExtra(Push.EXTRA_ORIGIN);Push.silence(this);
+  String call=i.getStringExtra(Push.EXTRA_ORIGIN);if(call==null)return;i.removeExtra(Push.EXTRA_ORIGIN);
+  // ANSWERED on the phone's own call screen or notification (Calls): stop ringing, hold it as a
+  // phone call, and have the page pick that one call up as soon as it rings there.
+  String callId=i.getStringExtra(Calls.EXTRA_CALL);
+  if(i.getBooleanExtra(Calls.EXTRA_ANSWER,false)&&callId!=null){i.removeExtra(Calls.EXTRA_ANSWER);Calls.answer(this,callId,false);pickUp(callId,0);}
+  else Push.silence(this);
   try{String checked=server(call);
    if(!getSharedPreferences("push",0).getBoolean("seen:"+checked,false)){Toast.makeText(this,"A call came from a server this phone has not opened.",Toast.LENGTH_LONG).show();return;}
    if(Build.VERSION.SDK_INT>=27){setShowWhenLocked(true);setTurnScreenOn(true);}
    if(checked.equals(origin)&&remote!=null)return;
    connect(checked);
   }catch(Exception e){Toast.makeText(this,e.getMessage()==null?"The call could not be opened.":e.getMessage(),Toast.LENGTH_LONG).show();}
+ }
+ /** Ask the call page to answer `id`, until it says it will (the page and its call script load first). */
+ void pickUp(String id,int attempt){
+  if(attempt>40)return;
+  new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(()->{
+   if(remote==null){pickUp(id,attempt+1);return;}
+   remote.evaluateJavascript("(function(){return !!(window.easterAnswerCall&&window.easterAnswerCall("+org.json.JSONObject.quote(id)+"));})()",
+    value->{if(!"true".equals(value))pickUp(id,attempt+1);});
+  },attempt==0?300:500);
  }
  void keepPush(){
   if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=PackageManager.PERMISSION_GRANTED&&!getSharedPreferences("push",0).getBoolean("asked",false)){
