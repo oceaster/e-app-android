@@ -71,5 +71,39 @@ try{
  await page.evaluate(()=>window.setFixtureHidden(true));
  assert.equal(await page.evaluate(()=>window.prompts.filter(p=>p.action==='socket-close').length),1,'backgrounding stops publication');
  assert.deepEqual(errors,[]);
+ // ON DEMAND (Owen, 2026-12-21): the camera opens only while the e-server asks for it.
+ const onDemand=await browser.newPage();onDemand.on('pageerror',e=>errors.push(e.message));
+ await onDemand.route(server+'/**',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><html><head></head><body>Chrome</body></html>'}));
+ await onDemand.addInitScript(()=>{
+  window.prompts=[];window.prompt=(message,payload)=>{const p=JSON.parse(payload);window.prompts.push(p);return p.action==='mediaPermission'?JSON.stringify({camera:true,microphone:false}):'true';};
+  window.opened=[];
+  navigator.mediaDevices.getUserMedia=async options=>{const canvas=document.createElement('canvas');const stream=canvas.captureStream();window.opened.push({options,stream});return stream;};
+  HTMLMediaElement.prototype.play=async()=>{};
+ });
+ await onDemand.goto(server+'/desktop/chrome/');
+ await onDemand.addScriptTag({content:script});
+ await onDemand.waitForFunction(()=>window.prompts.some(p=>p.action==='socket-open'));
+ const sent=()=>onDemand.evaluate(()=>window.prompts.filter(p=>p.action==='socket-send').map(p=>p.data));
+ await onDemand.evaluate(()=>{
+  const id=window.prompts.find(p=>p.action==='socket-open').id;window.feedSocket=id;
+  window.__androidDispatch({id,origin:location.origin,kind:'open',data:''});
+  window.__androidDispatch({id,origin:location.origin,kind:'message',data:JSON.stringify({type:'welcome',epoch:'fixture',on_demand:true})});
+  window.__androidDispatch({id,origin:location.origin,kind:'message',data:JSON.stringify({type:'demand',epoch:'fixture',on:false})});
+ });
+ await onDemand.waitForFunction(()=>window.prompts.some(p=>p.action==='socket-send'&&p.data.includes('"type":"report"')));
+ assert.ok((await sent()).some(data=>data.includes('"on_demand":true')),'the hello says this app waits to be asked');
+ assert.ok((await sent()).some(data=>data.includes('"camera":"granted"')&&data.includes('"microphone":"pending"')),'the permission is reported from what the phone allows');
+ await onDemand.waitForTimeout(200);
+ assert.equal(await onDemand.evaluate(()=>window.opened.length),0,'nobody is watching: no camera and no microphone');
+ await onDemand.evaluate(()=>window.__androidDispatch({id:window.feedSocket,origin:location.origin,kind:'message',data:JSON.stringify({type:'demand',epoch:'another-connection',on:true})}));
+ await onDemand.waitForTimeout(200);
+ assert.equal(await onDemand.evaluate(()=>window.opened.length),0,'a demand naming another connection is ignored');
+ await onDemand.evaluate(()=>window.__androidDispatch({id:window.feedSocket,origin:location.origin,kind:'message',data:JSON.stringify({type:'demand',epoch:'fixture',on:true})}));
+ await onDemand.waitForFunction(()=>window.opened.length===1);
+ assert.ok(await onDemand.evaluate(()=>Boolean(window.opened[0].options.video)&&!window.opened[0].options.audio),'only the camera opens, when asked');
+ await onDemand.evaluate(()=>window.__androidDispatch({id:window.feedSocket,origin:location.origin,kind:'message',data:JSON.stringify({type:'demand',epoch:'fixture',on:false})}));
+ await onDemand.waitForFunction(()=>window.opened[0].stream.getTracks().every(track=>track.readyState==='ended'));
+ assert.equal(await onDemand.evaluate(()=>window.prompts.filter(p=>p.action==='socket-close').length),0,'the feed stays connected with the camera off');
+ assert.deepEqual(errors,[]);
  console.log('PASS: marked HTTP, Harness socket routing, and camera permission transitions');
 }finally{await browser.close();}

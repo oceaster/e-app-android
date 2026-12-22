@@ -41,21 +41,40 @@
      if(closed||document.hidden)return;
      socket=new WebSocket(origin.replace('https:','wss:')+'/api/live-feeds/publish');
      const report=state=>{if(socket.readyState===1&&epoch)socket.send(JSON.stringify({type:'report',epoch,...state}));};
-     socket.onopen=()=>socket.send(JSON.stringify({type:'hello',device_id:prompt('easter-android',JSON.stringify({action:'device'})),device_name:'e-app Android',epoch:null}));
-     socket.onmessage=async event=>{
-      let answer;try{answer=JSON.parse(event.data);}catch{return;}
-      if(answer.type!=='welcome'||closed)return;epoch=answer.epoch;max=Math.min(max,Number(answer.max_frame_bytes)||max);report({camera:'pending',microphone:'pending'});
-      const permission=e=>e?.name==='NotFoundError'?'granted-no-device':'denied';
+     socket.onopen=()=>socket.send(JSON.stringify({type:'hello',device_id:prompt('easter-android',JSON.stringify({action:'device'})),device_name:'e-app Android',epoch:null,on_demand:true}));
+     const permission=e=>e?.name==='NotFoundError'?'granted-no-device':'denied';
+     // THE CAMERA OPENS ONLY WHEN THE E-SERVER ASKS (Owen, 2026-12-21): while somebody watches this
+     // feed or an agent takes a picture. Otherwise the phone shows no camera-in-use notice at all.
+     const capture=async()=>{
+      if(stream||requestingMedia)return;
       requestingMedia=true;
-      try{const mic=await navigator.mediaDevices.getUserMedia({audio:true});mic.getTracks().forEach(t=>t.stop());report({microphone:'granted'});}catch(e){report({microphone:permission(e)});}
-      if(closed||document.hidden){requestingMedia=false;if(!closed)stop();return;}
       try{
-       stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480},frameRate:{ideal:15,max:15}}});requestingMedia=false;if(closed||document.hidden){tracks();if(!closed)stop();return;}
-       report({camera:'granted'});const video=document.createElement('video');video.muted=true;video.playsInline=true;video.srcObject=stream;await video.play();if(closed)return;
+       stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480},frameRate:{ideal:15,max:15}}});requestingMedia=false;if(closed||document.hidden||!wanted){tracks();if(document.hidden&&!closed)stop();return;}
+       report({camera:'granted'});const video=document.createElement('video');video.muted=true;video.playsInline=true;video.srcObject=stream;await video.play();if(closed||!stream)return;
        const canvas=document.createElement('canvas');canvas.width=640;canvas.height=480;const ctx=canvas.getContext('2d');let busy=false,first=true;
        timer=setInterval(()=>{if(busy||closed||document.hidden||socket.readyState!==1||video.readyState<2)return;busy=true;ctx.drawImage(video,0,0,640,480);canvas.toBlob(blob=>{if(blob&&blob.size<=max&&socket.readyState===1){socket.send(blob);if(first){first=false;report({camera:'granted'});}}busy=false;},'image/jpeg',0.7);},66);
       }catch(e){tracks();report({camera:permission(e)});}
       finally{requestingMedia=false;if(document.hidden&&!closed)stop();}
+     };
+     let wanted=false,onDemand=false;
+     socket.onmessage=async event=>{
+      let answer;try{answer=JSON.parse(event.data);}catch{return;}
+      if(closed)return;
+      if(answer.type==='demand'&&onDemand&&answer.epoch===epoch){wanted=answer.on===true;if(wanted)void capture();else tracks();return;}
+      if(answer.type!=='welcome')return;epoch=answer.epoch;max=Math.min(max,Number(answer.max_frame_bytes)||max);onDemand=answer.on_demand===true;
+      if(onDemand){
+       // What the phone already allows, reported without opening the camera or the microphone.
+       let known={};try{known=JSON.parse(prompt('easter-android',JSON.stringify({action:'mediaPermission'}))||'{}');}catch{}
+       report({camera:known.camera?'granted':'pending',microphone:known.microphone?'granted':'pending'});
+       return;
+      }
+      // An older e-server, which expects frames from the start.
+      report({camera:'pending',microphone:'pending'});
+      requestingMedia=true;
+      try{const mic=await navigator.mediaDevices.getUserMedia({audio:true});mic.getTracks().forEach(t=>t.stop());report({microphone:'granted'});}catch(e){report({microphone:permission(e)});}
+      requestingMedia=false;
+      if(closed||document.hidden){if(!closed)stop();return;}
+      wanted=true;void capture();
      };
      socket.onclose=()=>{tracks();if(!closed&&retries<3)setTimeout(connect,[1000,2000,5000][retries++]);};
     };connect();

@@ -103,6 +103,10 @@ public final class MainActivity extends Activity {
     try{JSONObject p=new JSONObject(defaultValue);String action=p.getString("action");String id=p.optString("id");
      if(!action.startsWith("socket-")&&!requester.equals(origin)){result.cancel();return true;}
      if(action.equals("device")){result.confirm(deviceId);return true;}
+     // Whether the phone already lets e-app use the camera and microphone, asked without opening either.
+     if(action.equals("mediaPermission")){result.confirm(new JSONObject()
+      .put("camera",checkSelfPermission(android.Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED)
+      .put("microphone",checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED).toString());return true;}
      if(action.equals("home")){home();result.confirm("true");return true;}
      if(action.equals("signOut")){home();setup.evaluateJavascript("window.eServerSetup.signOut()",null);result.confirm("true");return true;}
      if(action.equals("socket-open")){openSocket(id,p.getString("url"),p.optJSONArray("protocols"),requester);}
