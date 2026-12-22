@@ -94,7 +94,7 @@ public final class MainActivity extends Activity {
   restore();setup.loadUrl(HOME+"shell.html");handle(getIntent());keepPush();Updater.schedule(this);try{getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(retryOnNetwork);}catch(Exception ignored){}
  }
  WebResourceResponse empty(){return new WebResourceResponse("text/plain","UTF-8",404,"Not Found",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
- WebView web(){WebView w=new WebView(this);w.setBackgroundColor(0xff111113);WebSettings s=w.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setMediaPlaybackRequiresUserGesture(true);s.setUserAgentString(s.getUserAgentString()+" EasterAndroid/0.1.0");
+ WebView web(){WebView w=new WebView(this);w.setBackgroundColor(0xff111113);WebSettings s=w.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setMediaPlaybackRequiresUserGesture(false);s.setUserAgentString(s.getUserAgentString()+" EasterAndroid/0.1.0");
   w.setWebChromeClient(new WebChromeClient(){
    @Override public boolean onJsConfirm(WebView view,String url,String message,JsResult result){new AlertDialog.Builder(MainActivity.this).setMessage(message).setPositiveButton("Continue",(d,n)->result.confirm()).setNegativeButton("Cancel",(d,n)->result.cancel()).setOnCancelListener(d->result.cancel()).show();return true;}
    @Override public boolean onJsPrompt(WebView view,String url,String message,String defaultValue,JsPromptResult result){
