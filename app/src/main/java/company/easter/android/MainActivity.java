@@ -103,6 +103,9 @@ public final class MainActivity extends Activity {
     try{JSONObject p=new JSONObject(defaultValue);String action=p.getString("action");String id=p.optString("id");
      if(!action.startsWith("socket-")&&!requester.equals(origin)){result.cancel();return true;}
      if(action.equals("device")){result.confirm(deviceId);return true;}
+     // A call ringing or live in the page: the updater must not restart the app under it.
+     if(action.equals("inCall")){Updater.pageCall=p.optBoolean("active");result.confirm("ok");return true;}
+     if(action.equals("callsListening")){listening=p.optBoolean("active");result.confirm("ok");return true;}
      // Whether the phone already lets e-app use the camera and microphone, asked without opening either.
      if(action.equals("mediaPermission")){
       // Asked at connect, as the camera used to be, but through Android's own question: it opens no device.
@@ -238,6 +241,8 @@ public final class MainActivity extends Activity {
    @Override public void onPageCommitVisible(WebView view,String url){if(view==remote)hideOpening();}
    @Override public void onPageFinished(WebView view,String url){
     if(view==remote)hideOpening();
+    // A new page holds no call: a call it had ended with the old page (call.js says so again if not).
+    if(view==remote){Updater.pageCall=false;listening=false;loaded=checked;}
     if(view!=remote||!url.equals(view.getUrl())||!sameOrigin(url,checked))return;
     String path=Uri.parse(url).getPath();
     String pin=pinSession(checked);
@@ -365,7 +370,7 @@ public final class MainActivity extends Activity {
    @Override public void onError(Exception error){socketEvent(owner,requester,id,"error",JSONObject.NULL);}
   };socket.setConnectionLostTimeout(30);sockets.put(key,socket);socket.connect();
  }
- void home(){hideOpening();leaveFullscreen();media=null;for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null){root.removeView(remote);remote.destroy();remote=null;}origin="";setup.setVisibility(View.VISIBLE);}
+ void home(){loaded="";hideOpening();leaveFullscreen();media=null;for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null){root.removeView(remote);remote.destroy();remote=null;}origin="";setup.setVisibility(View.VISIBLE);}
  @Override public void onBackPressed(){
   if(updateModal!=null&&updateModal.shown())return;
   if(fullscreen!=null){leaveFullscreen();return;}
@@ -439,8 +444,12 @@ public final class MainActivity extends Activity {
   // Left, not closed: this is when an update installs (UpdateJob), unless live work is under way.
   Updater.soon(getApplicationContext());
  }
- @Override protected void onPause(){super.onPause();if(remote!=null)remote.onPause();}
- @Override protected void onResume(){super.onResume();if(remote!=null){remote.onResume();remote.evaluateJavascript("window.dispatchEvent(new Event('easter:session-check'))",null);}}
+ /** On screen, and the server its page last loaded: that page rings for itself (Calls.incoming). */
+ static volatile boolean resumed=false;
+ static volatile String loaded="";
+ static volatile boolean listening=false;
+ @Override protected void onPause(){super.onPause();resumed=false;if(remote!=null)remote.onPause();}
+ @Override protected void onResume(){super.onResume();resumed=true;if(remote!=null){remote.onResume();remote.evaluateJavascript("window.dispatchEvent(new Event('easter:session-check'))",null);}}
  @Override protected void onDestroy(){clock.removeCallbacks(retryError);try{getSystemService(ConnectivityManager.class).unregisterNetworkCallback(retryOnNetwork);}catch(Exception ignored){}clock.removeCallbacks(updatePoll);microsoft.cancel();network.shutdownNow();for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null)remote.destroy();setup.destroy();super.onDestroy();}
  @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);handle(i);}
  // A woken call (Push): open the server it rings on, but only one this phone has opened before.

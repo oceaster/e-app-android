@@ -39,8 +39,15 @@ final class Calls {
  /** The one call ringing (or held as a phone call) here, if any. */
  static volatile Ringing current;
 
+ /** Whether a call is ringing or held here now. One whose end never arrived stops counting after 4h. */
+ static boolean busy() {
+  Ringing ringing = current;
+  return ringing != null && System.currentTimeMillis() - ringing.since < 4 * 3600_000L;
+ }
+
  static final class Ringing {
   final String origin, id; volatile String name = "", kind = "audio"; volatile Bitmap face;
+  final long since = System.currentTimeMillis();
   volatile CallService.Call connection; volatile boolean answered;
   Ringing(String origin, String id) { this.origin = origin; this.id = id; }
  }
@@ -48,6 +55,9 @@ final class Calls {
  // ── a call arrives ───────────────────────────────────────────────────────────────────────
  /** Push thread: learn who is calling (briefly), then ring through the calling system. */
  static void incoming(Context context, String origin, String id) {
+  // The app is on screen with this server's page: that page is already ringing, with the same
+  // buttons, so the phone does not ring a second time over it.
+  if (MainActivity.resumed && MainActivity.listening && origin.equals(MainActivity.loaded)) return;
   Ringing ringing = new Ringing(origin, id);
   Ringing before = current;
   if (before != null && before.answered && before.connection != null) return;   // in a call: the server answers "busy"
@@ -67,12 +77,12 @@ final class Calls {
  /** GET {origin}/api/calls/{id} and the caller's face, with this phone's own cookies. ~3s at most. */
  static void lookUp(Ringing ringing) {
   try {
-   JSONObject call = new JSONObject(new String(get(ringing.origin, "/api/calls/" + Uri.encode(ringing.id), 2500), "UTF-8"));
+   JSONObject call = new JSONObject(new String(get(ringing.origin, "/api/calls/" + Uri.encode(ringing.id), 1500), "UTF-8"));
    ringing.name = call.optString("with", "");
    ringing.kind = "video".equals(call.optString("kind")) ? "video" : "audio";
    String face = call.optString("face", "");
    if (face.startsWith("/")) {
-    byte[] picture = get(ringing.origin, face, 2000);
+    byte[] picture = get(ringing.origin, face, 1500);
     Bitmap bitmap = BitmapFactory.decodeByteArray(picture, 0, picture.length);
     if (bitmap != null) ringing.face = round(bitmap);
    }

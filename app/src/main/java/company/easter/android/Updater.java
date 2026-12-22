@@ -22,8 +22,9 @@ import java.util.*;
  * job. A release is downloaded and verified at once. It is installed while the app is NOT in front
  * (left, or in the background job), because an install ends the app's process and Android will not
  * reopen it; the next open is then a fresh start of the new version, and Auto Join reconnects.
- * The one thing that still waits is live work: a file being chosen or saved, or a sign-in that
- * went out to the browser.
+ * The one thing that still waits is live work: a file being chosen or saved, a sign-in that
+ * went out to the browser, or a call ringing or in progress (in the page, or held by Android's
+ * calling system).
  *
  * What is installed is proved first: the release's SHA256SUMS line, the same package, a higher
  * version code, and the SAME signing certificate as the installed app.
@@ -46,7 +47,9 @@ final class Updater {
   *  browser also puts it in the background, which is exactly when an install would run. */
  static volatile boolean choosingFile=false;
  static volatile long signingInUntil=0;
- static boolean liveWork(){return choosingFile||System.currentTimeMillis()<signingInUntil;}
+ /** A call in the page (call.js says so) or one ringing or held by Android's calling system (Calls). */
+ static volatile boolean pageCall=false;
+ static boolean liveWork(){return choosingFile||System.currentTimeMillis()<signingInUntil||pageCall||Calls.busy();}
  /** Android wants the person to confirm this install (the first update, which e-app did not
   *  install itself). Kept across restarts: the next time e-app is in front it installs at once,
   *  so Android's confirmation appears while the person is there to answer it. */
