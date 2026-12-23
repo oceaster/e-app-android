@@ -40,7 +40,7 @@ public final class Push extends FirebaseMessagingService {
   final Context app = context.getApplicationContext();
   try {
    FirebaseMessaging.getInstance().getToken().addOnSuccessListener(address -> new Thread(() -> {
-    boolean kept = send(api, session, "PUT", address);
+    boolean kept = send(api, session, "PUT", address, app.getSharedPreferences("device", 0).getString("id", ""));
     app.getSharedPreferences(PREFS, 0).edit().putBoolean("kept", kept).putString("address", kept ? address : "").apply();
    }, "push-keep").start());
   } catch (Exception e) {
@@ -54,10 +54,10 @@ public final class Push extends FirebaseMessagingService {
   final String address = app.getSharedPreferences(PREFS, 0).getString("address", "");
   app.getSharedPreferences(PREFS, 0).edit().clear().apply();
   if (address.isEmpty() || session == null || session.isEmpty()) return;
-  new Thread(() -> send(api, session, "DELETE", address), "push-forget").start();
+  new Thread(() -> send(api, session, "DELETE", address, ""), "push-forget").start();
  }
 
- static boolean send(String api, String session, String method, String address) {
+ static boolean send(String api, String session, String method, String address, String device) {
   try {
    HttpURLConnection c = (HttpURLConnection) new URL(api + "/v2/accounts/phones").openConnection();
    c.setInstanceFollowRedirects(false); c.setConnectTimeout(10000); c.setReadTimeout(10000);
@@ -65,7 +65,7 @@ public final class Push extends FirebaseMessagingService {
    c.setRequestProperty("Authorization", "Bearer " + session);
    c.setRequestProperty("Content-Type", "application/json");
    try {
-    c.getOutputStream().write(new JSONObject().put("token", address).toString().getBytes("UTF-8"));
+    c.getOutputStream().write(new JSONObject().put("token", address).put("device", device).toString().getBytes("UTF-8"));
     int status = c.getResponseCode();
     return status >= 200 && status < 300;
    } finally { c.disconnect(); }

@@ -222,10 +222,10 @@ final class Calls {
   current = null;
   CallService.Call connection = ringing.connection;
   if (connection != null) connection.finish(DisconnectCause.REJECTED);
-  new Thread(() -> post(ringing.origin, "/api/calls/" + Uri.encode(ringing.id) + "/hangup"), "call-decline").start();
+  new Thread(() -> post(ringing.origin, "/api/calls/" + Uri.encode(ringing.id) + "/hangup", context.getSharedPreferences("device", 0).getString("id", "")), "call-decline").start();
  }
 
- static void post(String origin, String path) {
+ static void post(String origin, String path, String device) {
   try {
    HttpURLConnection c = (HttpURLConnection) new URL(origin + path).openConnection();
    c.setInstanceFollowRedirects(false); c.setConnectTimeout(8000); c.setReadTimeout(8000);
@@ -235,7 +235,7 @@ final class Calls {
    c.setRequestProperty("Origin", origin);
    c.setRequestProperty("X-Easter-Desktop", "e-server/1");
    c.setRequestProperty("Content-Type", "application/json");
-   try { c.getOutputStream().write("{}".getBytes("UTF-8")); c.getResponseCode(); } finally { c.disconnect(); }
+   try { c.getOutputStream().write(new JSONObject().put("device", device).toString().getBytes("UTF-8")); c.getResponseCode(); } finally { c.disconnect(); }
   } catch (Exception e) {
    android.util.Log.w("EasterAndroid", "Declining on the server failed: " + e.getClass().getSimpleName());
   }
