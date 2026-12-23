@@ -30,6 +30,8 @@
   window.eServerClient={bindSession:()=>new Promise(()=>{}),signOut:async()=>({ok:call({action:'signOut'}),instance:'ended',global:'not_ended'})};
   window.eServerSetup={signOut:()=>call({action:'signOut'})};
   window.eServerChrome={account:()=>call({action:'home'}),servers:()=>call({action:'home'})};
+  window.eServerClient.pinRecovery=async()=> (await fetch('/__eapp_pin_recovery',{cache:'no-store'})).text();
+  window.eServerClient.pinProvider=url=>call({action:'pinProvider',url});
   if(location.pathname==='/desktop/chrome/'){
    let cleanup=null,stopped=false,requestingMedia=false;
    const start=()=>{

@@ -103,6 +103,12 @@ public final class MainActivity extends Activity {
     try{JSONObject p=new JSONObject(defaultValue);String action=p.getString("action");String id=p.optString("id");
      if(!action.startsWith("socket-")&&!requester.equals(origin)){result.cancel();return true;}
      if(action.equals("device")){result.confirm(deviceId);return true;}
+     if(action.equals("pinProvider")){
+      String target=p.getString("url");
+      if(!"https".equals(Uri.parse(target).getScheme())){result.cancel();return true;}
+      Updater.signingInUntil=System.currentTimeMillis()+600000;
+      external(target);result.confirm("true");return true;
+     }
      // A call ringing or live in the page: the updater must not restart the app under it.
      if(action.equals("inCall")){Updater.pageCall=p.optBoolean("active");result.confirm("ok");return true;}
      if(action.equals("callsListening")){listening=p.optBoolean("active");result.confirm("ok");return true;}
@@ -299,6 +305,11 @@ public final class MainActivity extends Activity {
   if(!request.getMethod().equals("GET")||!remoteOrigin(httpsOrigin(url),address))return null;
   if(request.isForMainFrame()&&!sameOrigin(url,address))return empty();
   try{
+   if(url.equals(address+"/__eapp_pin_recovery")&&address.equals(origin)){
+    JSONObject reply=request(address+"/auth/pin-reset","POST","{\"step\":\"begin\"}",true);
+    String challenge=reply.optInt("status")==200?new JSONObject(reply.getString("body")).optString("challenge"):"";
+    return new WebResourceResponse("text/plain","UTF-8",200,"OK",Collections.singletonMap("Cache-Control","no-store"),new ByteArrayInputStream(challenge.getBytes("UTF-8")));
+   }
    if(request.getUrl().getPath().equals("/__eapp_android_native.js"))return new WebResourceResponse("application/javascript","UTF-8",getAssets().open("android-remote.js"));
    if(request.getUrl().getPath().equals("/__eapp_android_chrome.css")&&sameOrigin(url,address))
     return new WebResourceResponse("text/css","UTF-8",getAssets().open("android-chrome.css"));
