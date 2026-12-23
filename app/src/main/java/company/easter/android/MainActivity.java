@@ -103,6 +103,15 @@ public final class MainActivity extends Activity {
     try{JSONObject p=new JSONObject(defaultValue);String action=p.getString("action");String id=p.optString("id");
      if(!action.startsWith("socket-")&&!requester.equals(origin)){result.cancel();return true;}
      if(action.equals("device")){result.confirm(deviceId);return true;}
+     // The name the person gave this phone (Settings > About > Device name), and whether it is a
+     // phone or a tablet, so their other devices can say which one has the music (Media's devices list).
+     if(action.equals("deviceName")){
+      String name=null;
+      try{name=android.provider.Settings.Global.getString(getContentResolver(),"device_name");}catch(Exception ignored){}
+      if(name==null||name.trim().isEmpty())try{name=android.provider.Settings.Secure.getString(getContentResolver(),"bluetooth_name");}catch(Exception ignored){}
+      if(name==null||name.trim().isEmpty())name=Build.MODEL;
+      boolean tablet=getResources().getConfiguration().smallestScreenWidthDp>=600;
+      result.confirm(new JSONObject().put("name",name.trim()).put("type",tablet?"tablet":"phone").toString());return true;}
      if(action.equals("pinProvider")){
       String target=p.getString("url");
       if(!"https".equals(Uri.parse(target).getScheme())){result.cancel();return true;}
