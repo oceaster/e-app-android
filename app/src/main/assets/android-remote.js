@@ -43,7 +43,7 @@
      if(closed||document.hidden)return;
      socket=new WebSocket(origin.replace('https:','wss:')+'/api/live-feeds/publish');
      const report=state=>{if(socket.readyState===1&&epoch)socket.send(JSON.stringify({type:'report',epoch,...state}));};
-     socket.onopen=()=>socket.send(JSON.stringify({type:'hello',device_id:prompt('easter-android',JSON.stringify({action:'device'})),device_name:'e-app Android',epoch:null,on_demand:true}));
+     socket.onopen=()=>socket.send(JSON.stringify({type:'hello',device_id:prompt('easter-android',JSON.stringify({action:'device'})),device_name:(()=>{try{return JSON.parse(prompt('easter-android',JSON.stringify({action:'deviceName'}))).name}catch(e){}})()||'e-app Android',epoch:null,on_demand:true}));
      const permission=e=>e?.name==='NotFoundError'?'granted-no-device':'denied';
      // THE CAMERA OPENS ONLY WHEN THE E-SERVER ASKS (Owen, 2026-12-21): while somebody watches this
      // feed or an agent takes a picture. Otherwise the phone shows no camera-in-use notice at all.
