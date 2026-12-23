@@ -178,7 +178,6 @@ export async function call(name,...args){
  case 'addServer':{const origin=serverOrigin(args[0].origin);const found=await nativeCall('probe',{origin});if(!found.ok)throw Error('No e-server answered at that address.');const row=await connections.add({...args[0],origin});await refresh();return {ok:true,row};}
  case 'removeServer':if(!confirm('Remove '+(args[1]||'this e-server')+' from your list?'))return {ok:false};await connections.remove(args[0]);return refresh();
  case 'createInstance':{const result=await instances.create(args[0]);pollDeadline=Date.now()+600000;if(result.checkout)await nativeCall('external',{url:result.checkout});await refresh();return {ok:true,...result};}
- case 'renameInstance':{const instance=await instances.rename(...args);await refresh();return {ok:true,instance};}
  case 'changePlan':{const instance=await instances.changePlan(...args);await refresh();return {ok:true,instance};}
  case 'paymentMethod':await nativeCall('external',{url:await instances.paymentMethod(args[0])});return {ok:true};
  case 'undoDeleteInstance':{const page=await instances.undo(args[0]);if(page){pollDeadline=Date.now()+600000;await nativeCall('external',{url:page});}await refresh();return {ok:true,payment:!!page};}

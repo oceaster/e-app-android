@@ -46,7 +46,8 @@ try{
  await page.getByRole('textbox',{name:'Username or Email'}).fill('fixture-owner');await page.locator('input[type=password]').first().fill('fixture-password');await page.getByRole('button',{name:'Sign in',exact:true}).click();
  await page.locator('#server-list button.server-connect').waitFor();assert.equal(await page.locator('#server-list .server-row').count(),2,'one server and one invitation');
  assert.match(await page.locator('[data-instance=fixture-instance]').innerText(),/Plus[\s\S]*Owner · Fixture Owner \(you\)[\s\S]*\$2\.00 \/ \$8\.00[\s\S]*5 GB \/ 50 GB/);
- await page.getByRole('button',{name:'Rename Fixture instance',exact:true}).click();await page.locator('#rename-name').fill('Renamed instance');await page.getByRole('button',{name:'Save name',exact:true}).click();await page.getByRole('button',{name:'Rename Renamed instance',exact:true}).waitFor();
+ // A server's name is its owner's, set in that server's own Settings: the list offers no Rename.
+ assert.equal(await page.locator('#server-list .server-rename').count(),0,'no rename on the list');
  assert.equal(await page.locator('#server-add').count(),0,'joining is by invitation only');
  await page.screenshot({path:'build/android-invitation-360.png',fullPage:true});
  await page.getByRole('button',{name:'Accept',exact:true}).click();await page.getByRole('button',{name:'Leave Guild',exact:true}).waitFor();
@@ -67,9 +68,9 @@ try{
  await page.evaluate(()=>{window.unstable=true;return window.eServerSetup.refresh();});
  assert.equal(await page.locator('#instance-create').isVisible(),true);assert.equal(await page.locator('#instance-create').isDisabled(),true);
  assert.equal(await page.locator('#server-list .server-row').count(),rows);
- assert.equal(await page.locator('.server-rename').first().isDisabled(),true);
+ assert.equal(await page.locator('.server-delete').first().isDisabled(),true);
  await page.evaluate(()=>{window.unstable=false;return window.eServerSetup.refresh();});
- assert.equal(await page.locator('#instance-create').isEnabled(),true);assert.equal(await page.locator('.server-rename').first().isEnabled(),true);
+ assert.equal(await page.locator('#instance-create').isEnabled(),true);assert.equal(await page.locator('.server-delete').first().isEnabled(),true);
  // Auto Join: choosing it never connects; only a fresh launch that signed itself in does.
  const auto=page.locator('#server-list .server-row').first().locator('.server-auto-join');
  assert.equal(await auto.textContent(),'Auto Join');await auto.click();
@@ -110,5 +111,5 @@ try{
  await off.click();await page.waitForFunction(()=>!document.querySelector('.server-auto-join[data-on=true]'));
  assert.equal(await page.evaluate(()=>localStorage.getItem('auto-join')),'{}');
  assert.deepEqual(errors,[]);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.screenshot({path:'build/android-servers-360.png',fullPage:true});
- console.log('PASS: 360px sign-in, refusal, sign-in success, merged instances, rename, invitation, plans, no overflow or page exceptions');
+ console.log('PASS: 360px sign-in, refusal, sign-in success, merged instances, no rename, invitation, plans, no overflow or page exceptions');
 }finally{await browser.close();server.close();}
