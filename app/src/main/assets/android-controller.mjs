@@ -181,7 +181,11 @@ export async function call(name,...args){
  case 'changePlan':{const instance=await instances.changePlan(...args);await refresh();return {ok:true,instance};}
  case 'paymentMethod':await nativeCall('external',{url:await instances.paymentMethod(args[0])});return {ok:true};
  case 'undoDeleteInstance':{const page=await instances.undo(args[0]);if(page){pollDeadline=Date.now()+600000;await nativeCall('external',{url:page});}await refresh();return {ok:true,payment:!!page};}
- case 'deleteInstance':if(!confirm('Delete this e-server? It runs until the paid period ends, then switches off. You can undo this until 24 hours after that. Then everything on it, including its Media, is deleted for good.'))return {ok:false};await instances.remove(args[0]);await refresh();return {ok:true};
+ case 'deleteInstance':if(state.instances.rows.find(item=>item.id===args[0])?.deletion?.scheduledFor){
+  // ALREADY GOING TO BE DELETED: Delete now deletes it at once (Owen, 2026-12-24).
+  if(!confirm('Delete this e-server now? Its plan ends now, and the rest of this month is not refunded. Any open bills are paid with its card. Everything on it, including its Media, is deleted for good. No backup is kept.'))return {ok:false,cancelled:true};
+  await instances.removeNow(args[0]);await refresh();return {ok:true,deleted:true,deletion:{scheduledFor:null}};}
+  if(!confirm('Delete this e-server? It runs until the paid period ends, then switches off. You can undo this until 24 hours after that. Then everything on it, including its Media, is deleted for good.'))return {ok:false};await instances.remove(args[0]);await refresh();return {ok:true};
  case 'invitation':try{return await instances.invitation(...args);}finally{await refresh();}
  case 'leaveInstance':if(!confirm('Leave this e-server and remove your records on it?'))return {ok:false};await instances.leave(args[0]);await refresh();return {ok:true};
  case 'accountRequest':return accountRequest(...args);
