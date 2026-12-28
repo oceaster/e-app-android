@@ -138,6 +138,10 @@ final class Updater {
   if(!asked&&(liveWork()||(foreground&&!asking))){Log.i(TAG,"Update ready; waiting until e-app is not in use.");return;}
   if(!context.getPackageManager().canRequestPackageInstalls()){Log.i(TAG,"Update ready; installs from e-app are not allowed yet.");return;}
   PackageInstaller installer=context.getPackageManager().getPackageInstaller();
+  // ANDROID IS STILL ASKING ABOUT THE LAST ONE. Its question, and Google's check of the file, cover
+  // e-app; answering returns here, and starting over threw the answer away: "Session was abandoned",
+  // again and again (Owen's phone, 2026-12-28).
+  if(!asked&&waiting(installer)){Log.i(TAG,"Update already handed to Android; waiting for its answer.");return;}
   for(PackageInstaller.SessionInfo own:installer.getMySessions())try{installer.abandonSession(own.getSessionId());}catch(Exception ignored){}
   PackageInstaller.SessionParams params=new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
   params.setAppPackageName(context.getPackageName());
@@ -154,6 +158,16 @@ final class Updater {
    session.commit(sender.getIntentSender());
    Log.i(TAG,"Update handed to Android ("+apk.getName()+").");
   }
+ }
+
+ private static final long ANSWER_MS=3*60*1000L;
+ private static volatile int shown=-1;
+ private static volatile long shownAt=0;
+ /** Android's question about this update is on the screen now. One raised while e-app was away is not. */
+ static void questionShown(int session){shown=session;shownAt=SystemClock.elapsedRealtime();}
+ /** Whether that question is still to be answered. One nobody answers is given up. */
+ private static boolean waiting(PackageInstaller installer){
+  return shown!=-1&&SystemClock.elapsedRealtime()-shownAt<ANSWER_MS&&installer.getSessionInfo(shown)!=null;
  }
 
  /** Delete downloads other than `keep`. */

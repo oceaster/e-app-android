@@ -377,6 +377,8 @@ public final class MainActivity extends Activity {
      if(request.isForMainFrame()||accept.startsWith("text/html"))lostPage=true;
      if(!asleep){asleep=true;asleepScreen("asleep");}
     }else if(status<400&&asleep&&!waking)awake(address,true);}
+   // A server that is restarting: its address answers, with no page to show.
+   if(request.isForMainFrame()&&status>=502&&status<=504&&c.getContentLengthLong()==0){c.disconnect();throw new IOException("restarting");}
    if(request.isForMainFrame())showingError=false;Map<String,String> headers=new HashMap<>();for(Map.Entry<String,List<String>> h:c.getHeaderFields().entrySet()){if(h.getKey()==null)continue;if(h.getKey().equalsIgnoreCase("Set-Cookie")){for(String cookie:h.getValue())CookieManager.getInstance().setCookie(url,cookie);}else if(!h.getKey().equalsIgnoreCase("Content-Length")&&!h.getKey().equalsIgnoreCase("Content-Encoding"))headers.put(h.getKey(),String.join(", ",h.getValue()));}
    if(status>=300&&status<400){String next=new URI(url).resolve(c.getHeaderField("Location")).toString();c.disconnect();if(request.isForMainFrame()?!sameOrigin(next,address):!remoteOrigin(httpsOrigin(next),address))return empty();String html="<meta http-equiv=\"refresh\" content=\"0;url="+android.text.TextUtils.htmlEncode(next)+"\">";return new WebResourceResponse("text/html","UTF-8",new ByteArrayInputStream(html.getBytes("UTF-8")));}
    String type=c.getContentType();if(type==null)type="application/octet-stream";type=type.split(";")[0];

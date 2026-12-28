@@ -12,7 +12,7 @@ public final class UpdateReceiver extends BroadcastReceiver {
   if(status==PackageInstaller.STATUS_PENDING_USER_ACTION){
    Intent confirm=intent.getParcelableExtra(Intent.EXTRA_INTENT);
    Updater.wantsConfirmation(context,true);
-   if(confirm!=null&&Updater.foreground){confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);try{context.startActivity(confirm);}catch(Exception ignored){}}
+   if(confirm!=null&&Updater.foreground){confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);try{context.startActivity(confirm);Updater.questionShown(intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID,-1));}catch(Exception ignored){}}
    Log.i(Updater.TAG,"Android asked to confirm the update.");
   }else if(status==PackageInstaller.STATUS_SUCCESS){
    Updater.clean(context,null);
