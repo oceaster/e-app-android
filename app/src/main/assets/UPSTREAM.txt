@@ -1,2 +1,2 @@
-e-app 1bf424e2a46f0e230e1b482bfeb9aa1ee35cf5c4
+e-app e98f086a1771661e93f871160e40db6821e8d5f1
 Shared UI and transports copied by scripts/sync-ui.py. Android bridge and host are maintained here.
