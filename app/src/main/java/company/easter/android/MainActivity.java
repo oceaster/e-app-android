@@ -222,6 +222,48 @@ public final class MainActivity extends Activity {
   return !candidate.isEmpty()&&!address.isEmpty()&&(candidate.equals(address)||candidate.equals(harnessOrigin(address)));
  }
  void external(String url){try{Uri u=Uri.parse(url);if("https".equals(u.getScheme())&&u.getUserInfo()==null)startActivity(new Intent(Intent.ACTION_VIEW,u));}catch(Exception e){Toast.makeText(this,"No browser could open this link.",Toast.LENGTH_LONG).show();}}
+ // PAYMENTS STAY IN THE APP (Owen, 2026-12-28): the payment company's own page, under a bar with a
+ // Close button. It has no Java interface, and the setup view cannot read it, so the card never
+ // reaches the app. It closes by itself when the service sends the person back to its own site.
+ LinearLayout paying;WebView payPage;CompletableFuture<String> payAnswer;
+ /** What an address means, as desktop/payment.cjs reads it: `done`, `cancelled`, or "" to carry on. */
+ static String payOutcome(String value){
+  Uri u=Uri.parse(value);String host=u.getHost();
+  if(!"https".equals(u.getScheme())||host==null||!host.matches("(launcher\\.|www\\.)?easter\\.company"))return "";
+  String path=u.getPath()==null?"":u.getPath(),part=u.getFragment()==null?"":u.getFragment();
+  return part.startsWith("instance-ready/")||path.matches("/payment-method/saved/?")?"done":"cancelled";
+ }
+ void showPayment(String url,CompletableFuture<String> answer){
+  endPayment("closed");Uri u=Uri.parse(url);
+  if(!"https".equals(u.getScheme())||u.getUserInfo()!=null){answer.completeExceptionally(new Exception("address"));return;}
+  payAnswer=answer;paying=new LinearLayout(this);paying.setOrientation(LinearLayout.VERTICAL);
+  LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setBackgroundColor(0xff111113);
+  int gap=(int)(16*getResources().getDisplayMetrics().density);bar.setPadding(gap,0,0,0);
+  TextView title=new TextView(this);title.setText("Payment");title.setTextColor(0xffeeeeee);title.setTextSize(17);bar.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+  Button close=new Button(this,null,android.R.attr.borderlessButtonStyle);close.setText("Close");close.setAllCaps(false);close.setTextColor(0xffe4c486);close.setOnClickListener(v->endPayment("closed"));bar.addView(close);
+  payPage=new WebView(this);WebSettings s=payPage.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+  CookieManager.getInstance().setAcceptThirdPartyCookies(payPage,true); // a bank's own check runs in a frame
+  payPage.setWebViewClient(new WebViewClient(){
+   @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){
+    if(!r.isForMainFrame())return false;
+    String next=r.getUrl().toString(),said=payOutcome(next);
+    if(!said.isEmpty()){endPayment(said);return true;}
+    return !"https".equals(r.getUrl().getScheme());
+   }
+   // A redirect or a script can arrive without the question above.
+   @Override public void onPageStarted(WebView w,String next,android.graphics.Bitmap icon){String said=payOutcome(next);if(!said.isEmpty())endPayment(said);}
+   @Override public void onReceivedError(WebView w,WebResourceRequest r,WebResourceError e){if(r.isForMainFrame()&&w==payPage)endPayment("failed");}
+  });
+  paying.addView(bar,new LinearLayout.LayoutParams(-1,-2));paying.addView(payPage,new LinearLayout.LayoutParams(-1,0,1));
+  setup.setVisibility(View.GONE);root.addView(paying,new LinearLayout.LayoutParams(-1,0,1));payPage.loadUrl(url);
+ }
+ void endPayment(String said){
+  if(paying==null)return;
+  LinearLayout old=paying;WebView page=payPage;CompletableFuture<String> answer=payAnswer;paying=null;payPage=null;payAnswer=null;
+  root.removeView(old);if(remote==null)setup.setVisibility(View.VISIBLE);
+  // Not inside the page's own callback, which is where this is usually called from.
+  clock.post(page::destroy);answer.complete(said);
+ }
  // Between choosing a server and its first page there is something to look at, and it says what.
  View opening;
  void showOpening(){
@@ -390,10 +432,11 @@ public final class MainActivity extends Activity {
    @Override public void onError(Exception error){socketEvent(owner,requester,id,"error",JSONObject.NULL);}
   };socket.setConnectionLostTimeout(30);sockets.put(key,socket);socket.connect();
  }
- void home(){loaded="";hideOpening();leaveFullscreen();media=null;for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null){root.removeView(remote);remote.destroy();remote=null;}origin="";setup.setVisibility(View.VISIBLE);}
+ void home(){endPayment("closed");loaded="";hideOpening();leaveFullscreen();media=null;for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null){root.removeView(remote);remote.destroy();remote=null;}origin="";setup.setVisibility(View.VISIBLE);}
  @Override public void onBackPressed(){
   if(updateModal!=null&&updateModal.shown())return;
   if(fullscreen!=null){leaveFullscreen();return;}
+  if(paying!=null){if(payPage.canGoBack())payPage.goBack();else endPayment("closed");return;}
   WebView view=remote;
   if(view==null){setup.evaluateJavascript("window.eServerSetup.view('servers')",null);return;}
   String url=view.getUrl();
@@ -470,7 +513,7 @@ public final class MainActivity extends Activity {
  static volatile boolean listening=false;
  @Override protected void onPause(){super.onPause();resumed=false;if(remote!=null)remote.onPause();}
  @Override protected void onResume(){super.onResume();resumed=true;if(remote!=null){remote.onResume();remote.evaluateJavascript("window.dispatchEvent(new Event('easter:session-check'))",null);}}
- @Override protected void onDestroy(){clock.removeCallbacks(retryError);try{getSystemService(ConnectivityManager.class).unregisterNetworkCallback(retryOnNetwork);}catch(Exception ignored){}clock.removeCallbacks(updatePoll);microsoft.cancel();network.shutdownNow();for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null)remote.destroy();setup.destroy();super.onDestroy();}
+ @Override protected void onDestroy(){endPayment("closed");clock.removeCallbacks(retryError);try{getSystemService(ConnectivityManager.class).unregisterNetworkCallback(retryOnNetwork);}catch(Exception ignored){}clock.removeCallbacks(updatePoll);microsoft.cancel();network.shutdownNow();for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null)remote.destroy();setup.destroy();super.onDestroy();}
  @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);handle(i);}
  // A woken call (Push): open the server it rings on, but only one this phone has opened before.
  void answer(Intent i){
@@ -549,6 +592,9 @@ public final class MainActivity extends Activity {
    case "probe":{String address=server(p.getString("origin"));HttpURLConnection c=(HttpURLConnection)new URL(address+"/healthz").openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(8000);c.setReadTimeout(8000);c.setRequestProperty("X-Easter-Desktop","e-server/1");try{boolean ok=false;if(c.getResponseCode()==200)try(InputStream in=c.getInputStream()){byte[] b=new byte[64];int length=in.read(b);ok=length>0&&new String(b,0,length,"UTF-8").trim().toLowerCase(Locale.ROOT).startsWith("ok");}value=new JSONObject().put("ok",ok);}finally{c.disconnect();}break;}
    case "connect":connect(p.getString("origin"));value=true;break;
    case "external":String url=p.getString("url");Updater.signingInUntil=System.currentTimeMillis()+600000;runOnUiThread(()->external(url));value=true;break;
+   case "payment":{String page=p.getString("url");CompletableFuture<String> answer=new CompletableFuture<>();Updater.signingInUntil=System.currentTimeMillis()+1800000;
+    try{runOnUiThread(()->showPayment(page,answer));value=answer.get(30,TimeUnit.MINUTES);if("failed".equals(value))throw new IOException();}
+    catch(TimeoutException e){runOnUiThread(()->endPayment("closed"));value="closed";}finally{Updater.signingInUntil=0;}break;}
    default:throw new Exception("This operation is unavailable.");
   }}catch(Exception e){error="The request could not be completed. Check your connection and try again.";android.util.Log.w("EasterAndroid","Native operation failed: "+operation+" ("+e.getClass().getSimpleName()+")");}
    try{JSONObject result=new JSONObject().put("value",value==null?JSONObject.NULL:value).put("error",error==null?JSONObject.NULL:error);String js="window.__nativeReply("+JSONObject.quote(id)+","+result+")";runOnUiThread(()->setup.evaluateJavascript(js,null));}catch(Exception ignored){}

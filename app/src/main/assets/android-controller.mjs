@@ -188,10 +188,10 @@ export async function call(name,...args){
  case 'backToServers':return call('view','servers');
  case 'addServer':{const origin=serverOrigin(args[0].origin);const found=await nativeCall('probe',{origin});if(!found.ok)throw Error('No e-server answered at that address.');const row=await connections.add({...args[0],origin});await refresh();return {ok:true,row};}
  case 'removeServer':if(!confirm('Remove '+(args[1]||'this e-server')+' from your list?'))return {ok:false};await connections.remove(args[0]);return refresh();
- case 'createInstance':{const result=await instances.create(args[0]);pollDeadline=Date.now()+600000;if(result.checkout)await nativeCall('external',{url:result.checkout});await refresh();return {ok:true,...result};}
+ case 'createInstance':{const result=await instances.create(args[0]);const payment=result.checkout?await nativeCall('payment',{url:result.checkout}):'';pollDeadline=Date.now()+600000;await refresh();return {ok:true,...result,payment};}
  case 'changePlan':{const instance=await instances.changePlan(...args);await refresh();return {ok:true,instance};}
- case 'paymentMethod':await nativeCall('external',{url:await instances.paymentMethod(args[0])});return {ok:true};
- case 'undoDeleteInstance':{const page=await instances.undo(args[0]);if(page){pollDeadline=Date.now()+600000;await nativeCall('external',{url:page});}await refresh();return {ok:true,payment:!!page};}
+ case 'paymentMethod':return {ok:true,payment:await nativeCall('payment',{url:await instances.paymentMethod(args[0])})};
+ case 'undoDeleteInstance':{const page=await instances.undo(args[0]),payment=page?await nativeCall('payment',{url:page}):'';if(page)pollDeadline=Date.now()+600000;await refresh();return {ok:true,payment};}
  case 'deleteInstance':if(state.instances.rows.find(item=>item.id===args[0])?.deletion?.scheduledFor){
   // ALREADY GOING TO BE DELETED: Delete now deletes it at once (Owen, 2026-12-24).
   if(!confirm('Delete this e-server now? Its plan ends now, and the rest of this month is not refunded. Any open bills are paid with its card. Everything on it, including its Media, is deleted for good. No backup is kept.'))return {ok:false,cancelled:true};
