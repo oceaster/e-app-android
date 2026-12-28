@@ -18,7 +18,7 @@ if check:
         raise SystemExit(0)
     scratch = tempfile.TemporaryDirectory()
     target = pathlib.Path(scratch.name)
-for name in ['shell.html','shell.mjs','setup-account.mjs','theme-shell.js','app-bar.css','shell.css','shell-bar-adapter.css','connections.css']:
+for name in ['shell.html','shell.mjs','setup-account.mjs','theme-shell.js','app-bar.css','shell.css','shell-bar-adapter.css','connections.css','asleep-screen.js']:
     shutil.copy2(source/'desktop'/name,target/name)
 shutil.copytree(source/'desktop/vendor',target/'vendor',dirs_exist_ok=True)
 for name in ['company','connections','instances']:

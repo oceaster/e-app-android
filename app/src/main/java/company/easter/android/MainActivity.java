@@ -44,9 +44,9 @@ public final class MainActivity extends Activity {
  final Handler clock=new Handler(Looper.getMainLooper());long lastActivitySignal;String downloadUrl;
  /** Whether the remote view shows the connection error page, and the address that failed. */
  volatile boolean showingError=false;
- // The server behind the open page has gone to sleep: the gateway answers 421 for it (the desktop's
- // desktop/asleep.cjs). It is woken only when the person touches the page, which is then shown again.
- volatile boolean asleep=false;boolean waking=false;volatile String failedUrl="";
+ // The server behind the open page has gone to sleep: the gateway answers 421 for it. The page says
+ // so (assets/asleep-screen.js, the desktop's own) and only the person wakes it.
+ volatile boolean asleep=false,waking=false,lostPage=false;volatile String failedUrl="";
  /** A changed network (Wi-Fi back, Tailscale switched on) retries a page that could not be reached. */
  final ConnectivityManager.NetworkCallback retryOnNetwork=new ConnectivityManager.NetworkCallback(){
   @Override public void onAvailable(Network network){retrySoon();}
@@ -106,6 +106,7 @@ public final class MainActivity extends Activity {
     try{JSONObject p=new JSONObject(defaultValue);String action=p.getString("action");String id=p.optString("id");
      if(!action.startsWith("socket-")&&!requester.equals(origin)){result.cancel();return true;}
      if(action.equals("device")){result.confirm(deviceId);return true;}
+     if(action.equals("asleep")){result.confirm("true");if(p.optString("choice").equals("back"))home();else wakeOpenPage();return true;}
      // The name the person gave this phone (Settings > About > Device name), and whether it is a
      // phone or a tablet, so their other devices can say which one has the music (Media's devices list).
      if(action.equals("deviceName")){
@@ -303,6 +304,7 @@ public final class MainActivity extends Activity {
     if(view==remote)hideOpening();
     // A new page holds no call: a call it had ended with the old page (call.js says so again if not).
     if(view==remote){Updater.pageCall=false;listening=false;loaded=checked;}
+    if(view==remote&&asleep)asleepScreen(waking?"waking":"asleep");
     if(view!=remote||!url.equals(view.getUrl())||!sameOrigin(url,checked))return;
     String path=Uri.parse(url).getPath();
     String pin=pinSession(checked);
@@ -370,7 +372,11 @@ public final class MainActivity extends Activity {
    HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout(29000);
    for(Map.Entry<String,String> h:request.getRequestHeaders().entrySet())if(!h.getKey().equalsIgnoreCase("Accept-Encoding")&&!h.getKey().equalsIgnoreCase("If-None-Match")&&!h.getKey().equalsIgnoreCase("If-Modified-Since"))c.setRequestProperty(h.getKey(),h.getValue());
    c.setRequestProperty("Accept-Encoding","identity");c.setRequestProperty("X-Easter-Desktop","e-server/1");String cookies=CookieManager.getInstance().getCookie(url);if(cookies!=null)c.setRequestProperty("Cookie",cookies);
-   int status=c.getResponseCode();if(sameOrigin(url,address)&&address.equals(origin)){if(status==421)asleep=true;else if(status<400)asleep=false;}
+   int status=c.getResponseCode();if(sameOrigin(url,address)&&address.equals(origin)){if(status==421){
+     String accept=String.valueOf(request.getRequestHeaders().get("Accept"));
+     if(request.isForMainFrame()||accept.startsWith("text/html"))lostPage=true;
+     if(!asleep){asleep=true;asleepScreen("asleep");}
+    }else if(status<400&&asleep&&!waking)awake(address,true);}
    if(request.isForMainFrame())showingError=false;Map<String,String> headers=new HashMap<>();for(Map.Entry<String,List<String>> h:c.getHeaderFields().entrySet()){if(h.getKey()==null)continue;if(h.getKey().equalsIgnoreCase("Set-Cookie")){for(String cookie:h.getValue())CookieManager.getInstance().setCookie(url,cookie);}else if(!h.getKey().equalsIgnoreCase("Content-Length")&&!h.getKey().equalsIgnoreCase("Content-Encoding"))headers.put(h.getKey(),String.join(", ",h.getValue()));}
    if(status>=300&&status<400){String next=new URI(url).resolve(c.getHeaderField("Location")).toString();c.disconnect();if(request.isForMainFrame()?!sameOrigin(next,address):!remoteOrigin(httpsOrigin(next),address))return empty();String html="<meta http-equiv=\"refresh\" content=\"0;url="+android.text.TextUtils.htmlEncode(next)+"\">";return new WebResourceResponse("text/html","UTF-8",new ByteArrayInputStream(html.getBytes("UTF-8")));}
    String type=c.getContentType();if(type==null)type="application/octet-stream";type=type.split(";")[0];
@@ -406,24 +412,33 @@ public final class MainActivity extends Activity {
   try{return Long.parseLong(range.substring(range.indexOf(' ')+1,range.indexOf('-')).trim());}catch(Exception e){return 0;}
  }
  void download(String source,Uri destination){try{HttpURLConnection c=(HttpURLConnection)new URL(source).openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout(30000);c.setRequestProperty("X-Easter-Desktop","e-server/1");String cookies=CookieManager.getInstance().getCookie(source);if(cookies!=null)c.setRequestProperty("Cookie",cookies);try{if(c.getResponseCode()!=200)throw new IOException();try(InputStream in=c.getInputStream();OutputStream out=getContentResolver().openOutputStream(destination)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}}finally{c.disconnect();}runOnUiThread(()->Toast.makeText(this,"File saved.",Toast.LENGTH_LONG).show());}catch(Exception e){runOnUiThread(()->Toast.makeText(this,"The file could not be saved. Try again.",Toast.LENGTH_LONG).show());}}
+ /** Draw the sleeping screen over the open page: "asleep", "waking", "failed", or "" to clear it. */
+ void asleepScreen(String screen){runOnUiThread(()->{
+  if(remote==null)return;
+  try(InputStream in=getAssets().open("asleep-screen.js")){
+   ByteArrayOutputStream bytes=new ByteArrayOutputStream();byte[] b=new byte[8192];int n;while((n=in.read(b))>0)bytes.write(b,0,n);
+   remote.evaluateJavascript(bytes.toString("UTF-8").trim()+"("+JSONObject.quote(screen)+").then(choice=>{if(choice)prompt('easter-android',JSON.stringify({action:'asleep',choice}));});0",null);
+  }catch(IOException ignored){}
+ });}
  void wakeOpenPage(){
   if(waking||remote==null||origin.isEmpty())return;
-  waking=true;remote.setVisibility(View.GONE);setup.setVisibility(View.VISIBLE);
-  setup.evaluateJavascript("window.eServerSetup.wakeOpenPage("+JSONObject.quote(origin)+").catch(()=>{})",null);
+  waking=true;asleepScreen("waking");
+  setup.evaluateJavascript("window.eServerSetup.wakeOpenPage("+JSONObject.quote(origin)+").catch(()=>{});0",null);
  }
- /** The wake is over. The page they left is shown again, unless they chose another server meanwhile. */
+ /** The wake is over, or somebody else woke it. The page they left is shown again. */
  void awake(String address,boolean ready){runOnUiThread(()->{
+  if(remote==null||!address.equals(origin)||!asleep)return;
   waking=false;
-  if(!ready||remote==null||!address.equals(origin))return;
-  asleep=false;setup.setVisibility(View.GONE);remote.setVisibility(View.VISIBLE);
-  remote.evaluateJavascript("window.dispatchEvent(new Event('easter:session-check'))",null);
+  if(!ready){asleepScreen("failed");return;}
+  asleep=false;asleepScreen("");
+  if(lostPage){lostPage=false;remote.reload();}
+  else remote.evaluateJavascript("window.dispatchEvent(new Event('easter:session-check'))",null);
  });}
  @Override public void onUserInteraction(){
   super.onUserInteraction();
   long now=SystemClock.elapsedRealtime();
   if(remote!=null&&now-lastActivitySignal>=1000){
    lastActivitySignal=now;
-   if(asleep){wakeOpenPage();return;}
    remote.evaluateJavascript("window.dispatchEvent(new Event('easter:session-activity'))",null);
   }
  }
@@ -449,13 +464,13 @@ public final class MainActivity extends Activity {
    @Override public void onError(Exception error){socketEvent(owner,requester,id,"error",JSONObject.NULL);}
   };socket.setConnectionLostTimeout(30);sockets.put(key,socket);socket.connect();
  }
- void home(){asleep=waking=false;endPayment("closed");loaded="";hideOpening();leaveFullscreen();media=null;for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null){root.removeView(remote);remote.destroy();remote=null;}origin="";setup.setVisibility(View.VISIBLE);}
+ void home(){asleep=waking=lostPage=false;endPayment("closed");loaded="";hideOpening();leaveFullscreen();media=null;for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null){root.removeView(remote);remote.destroy();remote=null;}origin="";setup.setVisibility(View.VISIBLE);}
  @Override public void onBackPressed(){
   if(updateModal!=null&&updateModal.shown())return;
   if(fullscreen!=null){leaveFullscreen();return;}
   if(paying!=null){if(payPage.canGoBack())payPage.goBack();else endPayment("closed");return;}
   WebView view=remote;
-  if(view==null||view.getVisibility()!=View.VISIBLE){setup.evaluateJavascript("window.eServerSetup.view('servers')",null);return;}
+  if(view==null){setup.evaluateJavascript("window.eServerSetup.view('servers')",null);return;}
   String url=view.getUrl();
   if(url!=null&&sameOrigin(url,origin)&&"/desktop/chrome/".equals(Uri.parse(url).getPath())){
    view.evaluateJavascript("document.querySelector('#server-pin-lock[open]')?'handled':window.eServerMobileBack?window.eServerMobileBack():null",result->{
