@@ -27,9 +27,20 @@ async function autoJoin(){
   const id=account.key();await refresh();
   const host=origin=>{try{return new URL(origin).hostname;}catch{return '';}};
   const row=state.instances.rows.find(item=>item.role!=='pending'&&item.origin&&host(item.origin)===host(wanted));
-  const up=row&&joining&&await nativeCall('probe',{origin:row.origin}).then(answer=>answer.ok,()=>false);
+  const up=row&&joining&&await wakeServer(row.origin)&&joining&&await nativeCall('probe',{origin:row.origin}).then(answer=>answer.ok,()=>false);
   if(up&&joining&&account.authorized()&&account.key()===id)await nativeCall('connect',{origin:row.origin});
  }catch{}finally{joining=false;publish();}
+}
+// The desktop's wakeServer (desktop/main.cjs): wake the server behind an origin, if it is one of
+// ours and asleep. False: the person moved on.
+let wakeTurn=0;
+async function wakeServer(origin){
+ const turn=++wakeTurn,id=account.key(),row=(state.instances.rows||[]).find(item=>item.origin===origin);
+ if(!row)return true;
+ try{
+  return await instances.awake(row.id,{onWaking:()=>{state.waking=origin;publish();},
+   current:()=>turn===wakeTurn&&account.authorized()&&account.key()===id});
+ }finally{if(turn===wakeTurn){state.waking='';publish();}}
 }
 const publish=()=>{Object.assign(state,account.view());state.autoJoin=account.authorized()?autoJoins()[account.key()]||'':'';if(joining||starting)state.accountBusy=true;void nativeCall('publicAccount',{account:state.account}).catch(()=>{});notify({...state});return {...state};};
 const credential=()=>account.credential();
@@ -173,7 +184,7 @@ export async function call(name,...args){
  case 'view':state.view=args[0];if(state.view==='create')await plans();return publish();
  case 'refresh':case 'instances':case 'retry':return refresh();case 'plans':return plans();
  case 'applyUpdate':await nativeCall('applyUpdate');return publish();
- case 'connect':account.require();return nativeCall('connect',{origin:args[0]});
+ case 'connect':account.require();if(!await wakeServer(args[0]))return {ok:false,cancelled:true};return nativeCall('connect',{origin:args[0]});
  case 'backToServers':return call('view','servers');
  case 'addServer':{const origin=serverOrigin(args[0].origin);const found=await nativeCall('probe',{origin});if(!found.ok)throw Error('No e-server answered at that address.');const row=await connections.add({...args[0],origin});await refresh();return {ok:true,row};}
  case 'removeServer':if(!confirm('Remove '+(args[1]||'this e-server')+' from your list?'))return {ok:false};await connections.remove(args[0]);return refresh();
