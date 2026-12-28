@@ -185,6 +185,8 @@ export async function call(name,...args){
  case 'refresh':case 'instances':case 'retry':return refresh();case 'plans':return plans();
  case 'applyUpdate':await nativeCall('applyUpdate');return publish();
  case 'connect':account.require();if(!await wakeServer(args[0]))return {ok:false,cancelled:true};return nativeCall('connect',{origin:args[0]});
+ // The server behind the open page went to sleep and the person is back (MainActivity.wakeOpenPage).
+ case 'wakeOpenPage':{state.view='servers';publish();let ready=false;try{ready=account.authorized()&&await wakeServer(args[0]);return {ok:ready};}finally{await nativeCall('awake',{origin:args[0],ready});}}
  case 'backToServers':return call('view','servers');
  case 'addServer':{const origin=serverOrigin(args[0].origin);const found=await nativeCall('probe',{origin});if(!found.ok)throw Error('No e-server answered at that address.');const row=await connections.add({...args[0],origin});await refresh();return {ok:true,row};}
  case 'removeServer':if(!confirm('Remove '+(args[1]||'this e-server')+' from your list?'))return {ok:false};await connections.remove(args[0]);return refresh();
