@@ -46,7 +46,7 @@ public final class MainActivity extends Activity {
  volatile boolean showingError=false;
  // The server behind the open page has gone to sleep: the gateway answers 421 for it. The page says
  // so (assets/asleep-screen.js, the desktop's own) and only the person wakes it.
- volatile boolean asleep=false,waking=false,lostPage=false;volatile String failedUrl="";
+ volatile boolean asleep=false,waking=false,lostPage=false;volatile long wakingSince=0;volatile int answers=0;volatile String failedUrl="";
  /** A changed network (Wi-Fi back, Tailscale switched on) retries a page that could not be reached. */
  final ConnectivityManager.NetworkCallback retryOnNetwork=new ConnectivityManager.NetworkCallback(){
   @Override public void onAvailable(Network network){retrySoon();}
@@ -380,8 +380,9 @@ public final class MainActivity extends Activity {
    int status=c.getResponseCode();if(sameOrigin(url,address)&&address.equals(origin)){if(status==421){
      String accept=String.valueOf(request.getRequestHeaders().get("Accept"));
      if(request.isForMainFrame()||accept.startsWith("text/html"))lostPage=true;
-     if(!asleep){asleep=true;asleepScreen("asleep");}
-    }else if(status<400&&asleep&&!waking)awake(address,true);}
+     answers=0;if(!asleep){asleep=true;asleepScreen("asleep");}
+    // Its own answer is sooner than the cloud's word that it is up; not one from before it went (desktop asleep.cjs).
+    }else if(status<400&&asleep){answers++;if(!waking||(answers>1&&SystemClock.elapsedRealtime()-wakingSince>8000))awake(address,true);}}
    // A server that is restarting: its address answers, with no page to show.
    if(request.isForMainFrame()&&status>=502&&status<=504&&c.getContentLengthLong()==0){c.disconnect();throw new IOException("restarting");}
    if(request.isForMainFrame())showingError=false;Map<String,String> headers=new HashMap<>();for(Map.Entry<String,List<String>> h:c.getHeaderFields().entrySet()){if(h.getKey()==null)continue;if(h.getKey().equalsIgnoreCase("Set-Cookie")){for(String cookie:h.getValue())CookieManager.getInstance().setCookie(url,cookie);}else if(!h.getKey().equalsIgnoreCase("Content-Length")&&!h.getKey().equalsIgnoreCase("Content-Encoding"))headers.put(h.getKey(),String.join(", ",h.getValue()));}
@@ -429,7 +430,7 @@ public final class MainActivity extends Activity {
  });}
  void wakeOpenPage(){
   if(waking||remote==null||origin.isEmpty())return;
-  waking=true;asleepScreen("waking");
+  waking=true;wakingSince=SystemClock.elapsedRealtime();answers=0;asleepScreen("waking");
   setup.evaluateJavascript("window.eServerSetup.wakeOpenPage("+JSONObject.quote(origin)+").catch(()=>{});0",null);
  }
  /** The wake is over, or somebody else woke it. The page they left is shown again. */
