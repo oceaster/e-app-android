@@ -48,6 +48,7 @@ try{
  assert.match(await page.locator('[data-instance=fixture-instance]').innerText(),/Plus[\s\S]*Owner · Fixture Owner \(you\)[\s\S]*\$2\.00 \/ \$8\.00[\s\S]*5 GB \/ 50 GB/);
  // A server's name is its owner's, set in that server's own Settings: the list offers no Rename.
  assert.equal(await page.locator('#server-list .server-rename').count(),0,'no rename on the list');
+ assert.equal(await page.locator('#instance-create').isVisible(),true);assert.equal(await page.locator('#nodes-open').isVisible(),false,'a phone cannot be a node');
  assert.equal(await page.locator('#server-add').count(),0,'joining is by invitation only');
  await page.screenshot({path:'build/android-invitation-360.png',fullPage:true});
  await page.getByRole('button',{name:'Accept',exact:true}).click();await page.getByRole('button',{name:'Leave Guild',exact:true}).waitFor();
