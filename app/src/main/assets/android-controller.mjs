@@ -207,7 +207,7 @@ export async function call(name,...args){
   await instances.removeNow(args[0]);await refresh();return {ok:true,deleted:true,deletion:{scheduledFor:null}};}
   if(!confirm('Delete this e-server? It runs until the paid period ends, then switches off. You can undo this until 24 hours after that. Then everything on it, including its Media, is deleted for good.'))return {ok:false};await instances.remove(args[0]);await refresh();return {ok:true};
  case 'invitation':try{return await instances.invitation(...args);}finally{await refresh();}
- case 'leaveInstance':if(!confirm('Leave this e-server and remove your records on it?'))return {ok:false};await instances.leave(args[0]);await refresh();return {ok:true};
+ case 'leaveInstance':if(!confirm('Leave this e-server? Your files on it are deleted for good. Your messages, and anything you added to Media, stay.'))return {ok:false};await instances.leave(args[0]);await refresh();return {ok:true};
  case 'accountRequest':return accountRequest(...args);
  default:throw Error('This action is unavailable in this Android build.');
  }
