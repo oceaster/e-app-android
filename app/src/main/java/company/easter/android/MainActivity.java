@@ -107,6 +107,11 @@ public final class MainActivity extends Activity {
      if(!action.startsWith("socket-")&&!requester.equals(origin)){result.cancel();return true;}
      if(action.equals("device")){result.confirm(deviceId);return true;}
      if(action.equals("asleep")){result.confirm("true");if(p.optString("choice").equals("back"))home();else wakeOpenPage();return true;}
+     // The sub-app this client last had open, one record whatever server it is on (chrome-host.js).
+     if(action.equals("lastApp")){
+      android.content.SharedPreferences kept=getSharedPreferences("window",0);String route=p.optString("save");
+      if(route.matches("[a-z]{1,24}"))kept.edit().putString("lastApp",route).apply();
+      result.confirm(route.isEmpty()?kept.getString("lastApp",""):route);return true;}
      // The name the person gave this phone (Settings > About > Device name), and whether it is a
      // phone or a tablet, so their other devices can say which one has the music (Media's devices list).
      if(action.equals("deviceName")){
