@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="company.easter.android" android:versionCode="59" android:versionName="0.1.58">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="company.easter.android" android:versionCode="60" android:versionName="0.1.59">
  <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34"/>
  <uses-permission android:name="android.permission.INTERNET"/>
  <uses-permission android:name="android.permission.CAMERA"/>
@@ -6,9 +6,6 @@
  <!-- WebRTC in a WebView opens the microphone only with this; without it getUserMedia fails with
       "Could not start audio source" even though RECORD_AUDIO is granted (2026-12-22). -->
  <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
- <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
- <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"/>
- <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
  <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
@@ -21,8 +18,6 @@
    <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="e-server" android:host="connect"/></intent-filter>
    <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="e-app" android:host="signed-in"/></intent-filter>
   </activity>
-  <service android:name=".UpdateJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
-  <receiver android:name=".UpdateReceiver" android:exported="false"/>
   <!-- Ringing a closed phone: Firebase delivers "a call is waiting" here (Push.java). -->
   <service android:name=".Push" android:exported="false"><intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT"/></intent-filter></service>
   <receiver android:name=".PushDismiss" android:exported="false"/>

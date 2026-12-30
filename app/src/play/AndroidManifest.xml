@@ -1,0 +1,4 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+ <!-- Built for Android 16, Back would stop reaching MainActivity.onBackPressed without this. -->
+ <application android:enableOnBackInvokedCallback="false"/>
+</manifest>

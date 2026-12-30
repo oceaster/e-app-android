@@ -4,7 +4,7 @@ def manifest = new groovy.xml.XmlSlurper().parse(file('src/main/AndroidManifest.
 
 android {
  namespace 'company.easter.android'
- compileSdk 34
+ compileSdk 36
  defaultConfig {
   applicationId 'company.easter.android'
   minSdk 28
@@ -29,6 +29,13 @@ android {
     keyPassword new File(System.getenv('EAPP_SIGNING_PASSWORD_FILE')).text.trim()
    }
   }
+ }
+ // TWO EDITIONS OF ONE APP (Owen, 2026-12-29). `apk` is the download on our website and updates itself.
+ // `play` is Google Play's: no updater, no billing, and the Android version Google requires.
+ flavorDimensions 'edition'
+ productFlavors {
+  apk { dimension 'edition' }
+  play { dimension 'edition'; targetSdk 36 }
  }
  buildTypes {
   release { minifyEnabled false; signingConfig signingConfigs.release }

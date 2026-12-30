@@ -81,7 +81,7 @@ public final class MainActivity extends Activity {
   catch(Exception e){return JSONObject.NULL;}finally{file.delete();}
  }
  @Override public void onCreate(Bundle state){super.onCreate(state);installCrashHandler();freshLaunch=(state==null||!started)&&getIntent().getData()==null;started=true;getWindow().setStatusBarColor(0xff111113);getWindow().setNavigationBarColor(0xff111113);
-  root=new LinearLayout(this);root.setOrientation(1);setContentView(root);
+  root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(0xff111113);setContentView(root);clearOfBars();
   setup=web();setup.addJavascriptInterface(new Bridge(),"AndroidHost");root.addView(setup,new LinearLayout.LayoutParams(-1,0,1));
   setup.setWebViewClient(new WebViewClient(){
    @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest r){
@@ -96,8 +96,16 @@ public final class MainActivity extends Activity {
   deviceId=getSharedPreferences("device",0).getString("id","");if(deviceId.isEmpty()){deviceId=UUID.randomUUID().toString();getSharedPreferences("device",0).edit().putString("id",deviceId).apply();}
   restore();setup.loadUrl(HOME+"shell.html");handle(getIntent());keepPush();Updater.schedule(this);try{getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(retryOnNetwork);}catch(Exception ignored){}
  }
+ /** Built for Android 15 or later, an app is drawn behind the system bars and the keyboard unless it steps aside. */
+ void clearOfBars(){
+  if(Build.VERSION.SDK_INT<35||getApplicationInfo().targetSdkVersion<35)return;
+  root.setOnApplyWindowInsetsListener((view,insets)->{
+   android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
+   view.setPadding(bars.left,bars.top,bars.right,bars.bottom);return WindowInsets.CONSUMED;
+  });
+ }
  WebResourceResponse empty(){return new WebResourceResponse("text/plain","UTF-8",404,"Not Found",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
- WebView web(){WebView w=new WebView(this);w.setBackgroundColor(0xff111113);WebSettings s=w.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setMediaPlaybackRequiresUserGesture(false);s.setUserAgentString(s.getUserAgentString()+" EasterAndroid/0.1.0");
+ WebView web(){WebView w=new WebView(this);w.setBackgroundColor(0xff111113);WebSettings s=w.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setMediaPlaybackRequiresUserGesture(false);s.setUserAgentString(s.getUserAgentString()+" EasterAndroid/0.1.0"+Edition.AGENT);
   w.setWebChromeClient(new WebChromeClient(){
    @Override public boolean onJsConfirm(WebView view,String url,String message,JsResult result){new AlertDialog.Builder(MainActivity.this).setMessage(message).setPositiveButton("Continue",(d,n)->result.confirm()).setNegativeButton("Cancel",(d,n)->result.cancel()).setOnCancelListener(d->result.cancel()).show();return true;}
    @Override public boolean onJsPrompt(WebView view,String url,String message,String defaultValue,JsPromptResult result){
@@ -230,49 +238,7 @@ public final class MainActivity extends Activity {
  static boolean remoteOrigin(String candidate,String address){
   return !candidate.isEmpty()&&!address.isEmpty()&&(candidate.equals(address)||candidate.equals(harnessOrigin(address)));
  }
- void external(String url){try{Uri u=Uri.parse(url);if("https".equals(u.getScheme())&&u.getUserInfo()==null)startActivity(new Intent(Intent.ACTION_VIEW,u));}catch(Exception e){Toast.makeText(this,"No browser could open this link.",Toast.LENGTH_LONG).show();}}
- // PAYMENTS STAY IN THE APP (Owen, 2026-12-28): the payment company's own page, under a bar with a
- // Close button. It has no Java interface, and the setup view cannot read it, so the card never
- // reaches the app. It closes by itself when the service sends the person back to its own site.
- LinearLayout paying;WebView payPage;CompletableFuture<String> payAnswer;
- /** What an address means, as desktop/payment.cjs reads it: `done`, `cancelled`, or "" to carry on. */
- static String payOutcome(String value){
-  Uri u=Uri.parse(value);String host=u.getHost();
-  if(!"https".equals(u.getScheme())||host==null||!host.matches("(launcher\\.|www\\.)?easter\\.company"))return "";
-  String path=u.getPath()==null?"":u.getPath(),part=u.getFragment()==null?"":u.getFragment();
-  return part.startsWith("instance-ready/")||path.matches("/payment-method/saved/?")?"done":"cancelled";
- }
- void showPayment(String url,CompletableFuture<String> answer){
-  endPayment("closed");Uri u=Uri.parse(url);
-  if(!"https".equals(u.getScheme())||u.getUserInfo()!=null){answer.completeExceptionally(new Exception("address"));return;}
-  payAnswer=answer;paying=new LinearLayout(this);paying.setOrientation(LinearLayout.VERTICAL);
-  LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setBackgroundColor(0xff111113);
-  int gap=(int)(16*getResources().getDisplayMetrics().density);bar.setPadding(gap,0,0,0);
-  TextView title=new TextView(this);title.setText("Payment");title.setTextColor(0xffeeeeee);title.setTextSize(17);bar.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-  Button close=new Button(this,null,android.R.attr.borderlessButtonStyle);close.setText("Close");close.setAllCaps(false);close.setTextColor(0xffe4c486);close.setOnClickListener(v->endPayment("closed"));bar.addView(close);
-  payPage=new WebView(this);WebSettings s=payPage.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-  CookieManager.getInstance().setAcceptThirdPartyCookies(payPage,true); // a bank's own check runs in a frame
-  payPage.setWebViewClient(new WebViewClient(){
-   @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){
-    if(!r.isForMainFrame())return false;
-    String next=r.getUrl().toString(),said=payOutcome(next);
-    if(!said.isEmpty()){endPayment(said);return true;}
-    return !"https".equals(r.getUrl().getScheme());
-   }
-   // A redirect or a script can arrive without the question above.
-   @Override public void onPageStarted(WebView w,String next,android.graphics.Bitmap icon){String said=payOutcome(next);if(!said.isEmpty())endPayment(said);}
-   @Override public void onReceivedError(WebView w,WebResourceRequest r,WebResourceError e){if(r.isForMainFrame()&&w==payPage)endPayment("failed");}
-  });
-  paying.addView(bar,new LinearLayout.LayoutParams(-1,-2));paying.addView(payPage,new LinearLayout.LayoutParams(-1,0,1));
-  setup.setVisibility(View.GONE);root.addView(paying,new LinearLayout.LayoutParams(-1,0,1));payPage.loadUrl(url);
- }
- void endPayment(String said){
-  if(paying==null)return;
-  LinearLayout old=paying;WebView page=payPage;CompletableFuture<String> answer=payAnswer;paying=null;payPage=null;payAnswer=null;
-  root.removeView(old);if(remote==null)setup.setVisibility(View.VISIBLE);
-  // Not inside the page's own callback, which is where this is usually called from.
-  clock.post(page::destroy);answer.complete(said);
- }
+ void external(String url){try{Uri u=Uri.parse(url);if(!Edition.mayOpen(u)){Toast.makeText(this,"This page can’t be opened from the app.",Toast.LENGTH_LONG).show();return;}if("https".equals(u.getScheme())&&u.getUserInfo()==null)startActivity(new Intent(Intent.ACTION_VIEW,u));}catch(Exception e){Toast.makeText(this,"No browser could open this link.",Toast.LENGTH_LONG).show();}}
  // Between choosing a server and its first page there is something to look at, and it says what.
  View opening;
  void showOpening(){
@@ -472,11 +438,10 @@ public final class MainActivity extends Activity {
    @Override public void onError(Exception error){socketEvent(owner,requester,id,"error",JSONObject.NULL);}
   };socket.setConnectionLostTimeout(30);sockets.put(key,socket);socket.connect();
  }
- void home(){asleep=waking=lostPage=false;endPayment("closed");loaded="";hideOpening();leaveFullscreen();media=null;for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null){root.removeView(remote);remote.destroy();remote=null;}origin="";setup.setVisibility(View.VISIBLE);}
+ void home(){asleep=waking=lostPage=false;loaded="";hideOpening();leaveFullscreen();media=null;for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null){root.removeView(remote);remote.destroy();remote=null;}origin="";setup.setVisibility(View.VISIBLE);}
  @Override public void onBackPressed(){
-  if(updateModal!=null&&updateModal.shown())return;
+  if(updates.shown())return;
   if(fullscreen!=null){leaveFullscreen();return;}
-  if(paying!=null){if(payPage.canGoBack())payPage.goBack();else endPayment("closed");return;}
   WebView view=remote;
   if(view==null){setup.evaluateJavascript("window.eServerSetup.view('servers')",null);return;}
   String url=view.getUrl();
@@ -489,63 +454,17 @@ public final class MainActivity extends Activity {
   }else backInView(view);
  }
  private void backInView(WebView view){if(view.canGoBack())view.goBack();else home();}
- // UPDATES (Updater.java): look whenever e-app comes to the front and every five minutes while it is
- // there; install once it is left. A confirmation Android asked for while e-app was away is shown now.
- final Runnable updatePoll=new Runnable(){public void run(){lookForUpdate(0);clock.postDelayed(this,5*60*1000);}};
- boolean installPermissionAsked=false;
- void lookForUpdate(long gap){
-  final Context app=getApplicationContext();
-  network.execute(()->{
-   Updater.check(app,gap,true);
-   tellSetup();
-   showUpdate();
-  });
- }
- // A READY UPDATE IS A WINDOW THAT CANNOT BE CLOSED (Owen, 2026-12-22), over every screen.
- UpdateModal updateModal;
+ // UPDATES are the edition's: the APK keeps itself current (src/apk), Google Play updates its own (src/play).
+ final Updates updates=new Updates(this);
  static volatile MainActivity shown;
- void showUpdate(){runOnUiThread(()->{
-  if(!Updater.ready||isFinishing()||isDestroyed())return;
-  if(updateModal==null){String installed;try{installed=Updater.installedName(this);}catch(Exception e){installed="";}
-   updateModal=new UpdateModal(this,installed,()->network.execute(()->{
-    try{
-     if(!getPackageManager().canRequestPackageInstalls()){
-      runOnUiThread(()->{updateModal.ready(null);try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())));}catch(Exception ignored){}});
-      return;
-     }
-     Updater.installNow(getApplicationContext());
-     if(!Updater.ready)runOnUiThread(()->updateModal.ready("gone"));
-    }catch(Exception error){runOnUiThread(()->updateModal.ready("failed"));}
-   }));}
-  updateModal.show();
- });}
- /** Android did not install it: the button comes back. */
- static void updateFailed(){MainActivity activity=shown;if(activity!=null)activity.runOnUiThread(()->{if(activity.updateModal!=null)activity.updateModal.ready("failed");});}
  JSONObject appState()throws Exception{return new JSONObject().put("version",Updater.installedName(this)).put("update",Updater.ready);}
  /** The setup page shows a waiting update; it is told after every look. */
  void tellSetup(){try{String js="window.__appState&&window.__appState("+appState()+")";runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())setup.evaluateJavascript(js,null);});}catch(Exception ignored){}}
- /** The person pressed the button: install now, or ask for what Android still needs first. */
- void applyUpdate()throws Exception{
-  if(!getPackageManager().canRequestPackageInstalls()){runOnUiThread(()->{installPermissionAsked=false;askInstallPermission();});return;}
-  Updater.installNow(getApplicationContext());
- }
- void askInstallPermission(){
-  if(installPermissionAsked||isFinishing()||!Updater.foreground)return;
-  installPermissionAsked=true;
-  new AlertDialog.Builder(this).setTitle("Keep e-app up to date").setMessage("A new version of e-app is ready. Allow e-app to install its own updates, so it can keep itself current.")
-   .setPositiveButton("Allow",(d,n)->{try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())));}catch(Exception ignored){}})
-   .setNegativeButton("Not now",null).show();
- }
  @Override protected void onStart(){
-  super.onStart();Updater.foreground=true;shown=this;showUpdate();
-  clock.removeCallbacks(updatePoll);
-  lookForUpdate(Updater.wantsConfirmation(this)?0:15*1000);
-  clock.postDelayed(updatePoll,5*60*1000);
+  super.onStart();Updater.foreground=true;shown=this;updates.start();
  }
  @Override protected void onStop(){
-  super.onStop();Updater.foreground=false;clock.removeCallbacks(updatePoll);
-  // Left, not closed: this is when an update installs (UpdateJob), unless live work is under way.
-  Updater.soon(getApplicationContext());
+  super.onStop();Updater.foreground=false;updates.stop();
  }
  /** On screen, and the server its page last loaded: that page rings for itself (Calls.incoming). */
  static volatile boolean resumed=false;
@@ -553,7 +472,7 @@ public final class MainActivity extends Activity {
  static volatile boolean listening=false;
  @Override protected void onPause(){super.onPause();resumed=false;if(remote!=null)remote.onPause();}
  @Override protected void onResume(){super.onResume();resumed=true;if(remote!=null){remote.onResume();remote.evaluateJavascript("window.dispatchEvent(new Event('easter:session-check'))",null);}}
- @Override protected void onDestroy(){endPayment("closed");clock.removeCallbacks(retryError);try{getSystemService(ConnectivityManager.class).unregisterNetworkCallback(retryOnNetwork);}catch(Exception ignored){}clock.removeCallbacks(updatePoll);microsoft.cancel();network.shutdownNow();for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null)remote.destroy();setup.destroy();super.onDestroy();}
+ @Override protected void onDestroy(){clock.removeCallbacks(retryError);try{getSystemService(ConnectivityManager.class).unregisterNetworkCallback(retryOnNetwork);}catch(Exception ignored){}updates.end();microsoft.cancel();network.shutdownNow();for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null)remote.destroy();setup.destroy();super.onDestroy();}
  @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);handle(i);}
  // A woken call (Push): open the server it rings on, but only one this phone has opened before.
  void answer(Intent i){
@@ -621,7 +540,7 @@ public final class MainActivity extends Activity {
    case "restore":value=saved==null?JSONObject.NULL:sanitized(saved);break;
    case "freshLaunch":value=freshLaunch&&origin.isEmpty();freshLaunch=false;break;
    case "app":value=appState();break;
-   case "applyUpdate":showUpdate();value=true;break;
+   case "applyUpdate":updates.show();value=true;break;
    case "takeCrash":value=takeCrash();break;
    case "picture":{String png=ProfilePicture.load(p.getString("url"));value=png==null?JSONObject.NULL:png;break;}
    case "publicAccount":publicAccount=p.optJSONObject("account");value=true;break;
@@ -633,9 +552,6 @@ public final class MainActivity extends Activity {
    case "awake":awake(server(p.getString("origin")),p.optBoolean("ready"));value=true;break;
    case "connect":connect(p.getString("origin"));value=true;break;
    case "external":String url=p.getString("url");Updater.signingInUntil=System.currentTimeMillis()+600000;runOnUiThread(()->external(url));value=true;break;
-   case "payment":{String page=p.getString("url");CompletableFuture<String> answer=new CompletableFuture<>();Updater.signingInUntil=System.currentTimeMillis()+1800000;
-    try{runOnUiThread(()->showPayment(page,answer));value=answer.get(30,TimeUnit.MINUTES);if("failed".equals(value))throw new IOException();}
-    catch(TimeoutException e){runOnUiThread(()->endPayment("closed"));value="closed";}finally{Updater.signingInUntil=0;}break;}
    default:throw new Exception("This operation is unavailable.");
   }}catch(Exception e){error="The request could not be completed. Check your connection and try again.";android.util.Log.w("EasterAndroid","Native operation failed: "+operation+" ("+e.getClass().getSimpleName()+")");}
    try{JSONObject result=new JSONObject().put("value",value==null?JSONObject.NULL:value).put("error",error==null?JSONObject.NULL:error);String js="window.__nativeReply("+JSONObject.quote(id)+","+result+")";runOnUiThread(()->setup.evaluateJavascript(js,null));}catch(Exception ignored){}

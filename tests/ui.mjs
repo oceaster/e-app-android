@@ -9,10 +9,11 @@ await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
 try{
  const page=await browser.newPage({viewport:{width:360,height:780}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.addInitScript(()=>{const account={picture:'https://lh3.googleusercontent.com/fixture',id:999,username:'fixture-owner',displayName:'Fixture Owner',passwordRequired:false,providers:[]};let rows=[{id:'fixture-connection',origin:'https://fixture.example',label:'Fixture server'}];const instance={id:'fixture-instance',displayName:'Fixture instance',domain:'fixture.example',role:'owner',rank:'owner',ownerName:'Fixture Owner',plan:{key:'plus',name:'Plus'},usage:{aiUsedNano:2e9,aiTotalNano:8e9,storageUsed:5e9,storageTotal:5e10},state:'active'};const invited={id:'guild',displayName:'Guild',role:'pending',ownerName:'Ada',inviteId:'i1',state:'active'};let list=[instance,invited];
+ const host=()=>{const account={picture:'https://lh3.googleusercontent.com/fixture',id:999,username:'fixture-owner',displayName:'Fixture Owner',passwordRequired:false,providers:[]};let rows=[{id:'fixture-connection',origin:'https://fixture.example',label:'Fixture server'}];const instance={id:'fixture-instance',displayName:'Fixture instance',domain:'fixture.example',role:'owner',rank:'owner',ownerName:'Fixture Owner',plan:{key:'plus',name:'Plus'},usage:{aiUsedNano:2e9,aiTotalNano:8e9,storageUsed:5e9,storageTotal:5e10},state:'active'};const invited={id:'guild',displayName:'Guild',role:'pending',ownerName:'Ada',inviteId:'i1',state:'active'};let list=[instance,invited];
  window.AndroidHost={call(id,op,payload){const p=JSON.parse(payload);let value=null;
   if(op==='picture')value='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
   if(op==='app')value={version:'9.8.7',update:false};
+  if(op==='external')(window.opened??=[]).push(p.url);
   if(op==='applyUpdate')window.applied=(window.applied||0)+1;
   if(op==='probe')value={ok:sessionStorage.down!=='yes'};
   if(op==='restore'&&sessionStorage.signedIn)value={account,session:{token:'android-session',expiresAt:new Date(Date.now()+3600000).toISOString()}};
@@ -33,7 +34,8 @@ try{
   const slow=op==='fetch'&&sessionStorage.slow&&new URL(p.url).pathname.endsWith('/accounts/me');
   const dropped=slow&&Number(sessionStorage.slow)>1;if(slow)sessionStorage.slow=Number(sessionStorage.slow)-1||'';
   setTimeout(()=>window.__nativeReply(id,dropped?{error:'dropped'}:{value,error:null}),slow?800:0);
- }};});
+ }};};
+ await page.addInitScript(host);
  await page.goto(`http://127.0.0.1:${server.address().port}/shell.html`);
  await page.getByRole('textbox',{name:'Username or Email'}).waitFor();
  assert.equal(await page.locator('header.site-header').count(),1);
@@ -62,7 +64,12 @@ try{
  await page.screenshot({path:'build/android-update-360.png',fullPage:true});
  await page.getByRole('button',{name:'Install now and close e-app'}).click();assert.equal(await page.evaluate(()=>window.applied),1);
  await page.evaluate(()=>window.__appState({version:'9.8.7',update:false}));assert.equal(await page.locator('#update-ready').isVisible(),false);
- await page.locator('#instance-create').click();await page.locator('#plan-list input[type=radio]').waitFor();assert.equal(await page.locator('#create-submit').isEnabled(),true);await page.locator('#create-cancel').click();
+ // The APK sells nothing itself: its plan and card buttons open the website's account page.
+ await page.evaluate(()=>{window.opened=[];});
+ await page.locator('#instance-create').click();await page.locator('.server-plan').first().click();await page.locator('.server-card').first().click();
+ assert.deepEqual(await page.evaluate(()=>window.opened),['buy','servers','servers'].map(view=>'https://easter.company/account/servers/#'+view));
+ assert.equal(await page.locator('#create-instance-view').isVisible(),false);assert.equal(await page.locator('#change-plan-view').isVisible(),false);
+ assert.equal(await page.locator('#plans-elsewhere').isVisible(),false);
  await page.locator('#account-pill .web-account-face.has-picture').waitFor();
  // An unstable connection disables what it must; nothing leaves the screen.
  const rows=await page.locator('#server-list .server-row').count();
@@ -112,5 +119,19 @@ try{
  await off.click();await page.waitForFunction(()=>!document.querySelector('.server-auto-join[data-on=true]'));
  assert.equal(await page.evaluate(()=>localStorage.getItem('auto-join')),'{}');
  assert.deepEqual(errors,[]);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.screenshot({path:'build/android-servers-360.png',fullPage:true});
+ // GOOGLE PLAY'S EDITION: nothing to buy, change or pay for, for an owner as for a member, and no link to where one could.
+ const agent=await page.evaluate(()=>navigator.userAgent);
+ const store=await browser.newPage({viewport:{width:360,height:780},userAgent:agent+' EasterAndroid/0.1.0 EasterStore/play'});store.on('pageerror',e=>errors.push(e.message));
+ await store.addInitScript(host);await store.addInitScript(()=>{sessionStorage.signedIn='yes';sessionStorage.fresh='no';});
+ await store.goto(`http://127.0.0.1:${server.address().port}/shell.html`);await store.locator('.server-delete').waitFor();
+ for(const sold of ['#instance-create','.server-plan','.server-card'])assert.equal(await store.locator(sold).first().isVisible(),false,sold);
+ assert.equal(await store.locator('#plans-elsewhere').isVisible(),true);
+ const said=await store.locator('#client-servers').innerText();
+ assert.doesNotMatch(said,/\$|create|upgrade|website|payment method/i);assert.match(said,/5 GB \/ 50 GB/);
+ assert.equal(await store.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+ await store.screenshot({path:'build/android-play-360.png',fullPage:true});
+ await store.evaluate(()=>{sessionStorage.none='yes';});await store.reload();await store.locator('#servers-empty').waitFor();
+ assert.doesNotMatch(await store.locator('#client-servers').innerText(),/create/i);assert.equal(await store.locator('#plans-elsewhere').isVisible(),false);
+ assert.deepEqual(errors,[]);
  console.log('PASS: 360px sign-in, refusal, sign-in success, merged instances, no rename, invitation, plans, no overflow or page exceptions');
 }finally{await browser.close();server.close();}

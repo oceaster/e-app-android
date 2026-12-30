@@ -75,6 +75,15 @@ async function sendReports(){
  }catch{}
 }
 setInterval(()=>{void sendReports();},60000);
+// PLANS AND CARDS ARE THE WEBSITE'S (Owen, 2026-12-29): the shared screens' own buttons open its account page.
+const edition=document.documentElement.dataset.edition;
+const website=view=>nativeCall('external',{url:'https://easter.company/account/servers/#'+view});
+if(edition==='apk')document.addEventListener('click',event=>{
+ const button=event.target.closest?.('#instance-create,.server-plan,.server-card');
+ if(!button||button.disabled)return;
+ event.preventDefault();event.stopImmediatePropagation();
+ void website(button.id==='instance-create'?'buy':'servers');
+},true);
 // A provider picture is a web address, which this page may not load. Native code fetches it and
 // answers a PNG, without holding up the sign-in; until then, and if it never comes, the face is
 // the Minecraft head, then the letter, as on every other surface.
@@ -197,10 +206,12 @@ export async function call(name,...args){
  case 'backToServers':return call('view','servers');
  case 'addServer':{const origin=serverOrigin(args[0].origin);const found=await nativeCall('probe',{origin});if(!found.ok)throw Error('No e-server answered at that address.');const row=await connections.add({...args[0],origin});await refresh();return {ok:true,row};}
  case 'removeServer':if(!confirm('Remove '+(args[1]||'this e-server')+' from your list?'))return {ok:false};await connections.remove(args[0]);return refresh();
- case 'createInstance':{const result=await instances.create(args[0]);const payment=result.checkout?await nativeCall('payment',{url:result.checkout}):'';if(payment==='done')instances.bought(result.instance);await refresh();return {ok:true,...result,payment};}
- case 'changePlan':{const instance=await instances.changePlan(...args);await refresh();return {ok:true,instance};}
- case 'paymentMethod':return {ok:true,payment:await nativeCall('payment',{url:await instances.paymentMethod(args[0])})};
- case 'undoDeleteInstance':{const page=await instances.undo(args[0]),payment=page?await nativeCall('payment',{url:page}):'';if(page)pollDeadline=Date.now()+600000;await refresh();return {ok:true,payment};}
+ case 'undoDeleteInstance':{
+  // Null when it is simply kept. An address means its plan has ended and must be paid for again, which no edition does.
+  const ended=await instances.undo(args[0]);await refresh();
+  if(!ended)return {ok:true,payment:''};
+  if(edition==='play')throw Error('Its plan has ended, so it cannot be kept from this app.');
+  website('servers');throw Error('Its plan has ended. Pay for it again on your account page to keep it.');}
  case 'deleteInstance':if(state.instances.rows.find(item=>item.id===args[0])?.deletion?.scheduledFor){
   // ALREADY GOING TO BE DELETED: Delete now deletes it at once (Owen, 2026-12-24).
   if(!confirm('Delete this e-server now? Its plan ends now, and the rest of this month is not refunded. Any open bills are paid with its card. Everything on it, including its Media, is deleted for good. No backup is kept.'))return {ok:false,cancelled:true};

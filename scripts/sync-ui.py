@@ -26,7 +26,7 @@ for name in ['company','connections','instances']:
     text=text.replace("const {serverOrigin}=require('./security.cjs');", "import {serverOrigin} from './android-security.mjs';")
     text=text.replace('module.exports={','export {')
     (target/f'{name}.mjs').write_text(text)
-html=(target/'shell.html').read_text().replace("script-src 'self';", "script-src 'self';").replace('<script src="theme-shell.js">','<script src="android-bridge.js"></script><script src="theme-shell.js">')
+html=(target/'shell.html').read_text().replace("script-src 'self';", "script-src 'self';").replace('<script src="theme-shell.js">','<link rel="stylesheet" href="android-shell.css"><script src="android-bridge.js"></script><script src="theme-shell.js">')
 (target/'shell.html').write_text(html)
 if check:
     stale=sorted(str(p.relative_to(target)) for p in target.rglob('*') if p.is_file()

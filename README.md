@@ -12,7 +12,7 @@ to the account API and the selected server's existing account-handoff endpoint.
 HTTPS certificate validation is enabled. External links open in the system browser.
 The server retains authority over the PIN, membership, roles and instance access.
 
-Build with the Android SDK (platform/build-tools 34) and Java:
+Build with the Android SDK (platform and build-tools 36) and Java:
 
 ```sh
 bash scripts/fetch-deps.sh
@@ -35,6 +35,24 @@ mobile for a week. A call to them makes the server ask e-cloud to ring; the data
 only the server and the call. `Push.java` shows "Incoming call" (full screen once the person allows
 it; Android 14 asks once), and Answer opens that server, where the call is still ringing. A push
 from a server this phone has never opened is refused. Signing out deletes the address.
+
+## Two editions
+
+One app, one package name, one signing key and one version number, built two ways
+(Gradle flavors, Owen, 2026-12-29):
+
+- **`apk`** (`app/src/apk`): the download on our website. It updates itself. Its create, plan and
+  card buttons open the account page on easter.company; nothing is paid for inside the app.
+- **`play`** (`app/src/play`): Google Play's. Google Play updates it, so it holds no updater and no
+  permission to install apps. Google's payments policy forbids leading people to another way to
+  pay, so it has no such buttons, no prices, and will not open Stripe or our account pages. It adds
+  `EasterStore/play` to its User-Agent, and an e-server (0.64.52 or later) leaves Billing out for it.
+  This goes by the edition and never by the account: Google's reviewers see what everybody sees.
+  It targets Android 16 (API 36), which Google Play requires.
+
+`bash scripts/build.sh play`, with the signing variables below, writes
+`build/play/Easter-e-app-Google-Play.aab` for the Play Console. Upload it from the same commit as
+the APK release.
 
 ## Direct APK releases
 
@@ -65,7 +83,7 @@ updates across distribution channels.
 
 ## Self-update
 
-e-app updates itself from this repository's latest GitHub release (`app/.../Updater.java`), because
+e-app updates itself from this repository's latest GitHub release (`app/src/apk/.../Updater.java`), because
 it holds no data of its own: the session and everything else live on the e-server.
 
 - **When:** it checks on start, whenever it comes to the front, every five minutes while open, and
