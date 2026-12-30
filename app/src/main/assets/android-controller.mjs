@@ -151,7 +151,7 @@ export async function init(changed){
  }finally{starting=false;const joined=account.authorized()?autoJoin():null;publish();await joined;}
  void sendReports();
  window.addEventListener('focus',()=>{if(account.authorized()&&Date.now()-lastRefresh>10000)void refresh();});
- setInterval(()=>{if(account.authorized()&&Date.now()<pollDeadline&&state.instances.rows.some(row=>row.state==='pending'))void refresh();},15000);
+ setInterval(()=>{if(account.authorized()&&!document.hidden&&(Date.now()<pollDeadline||state.instances.rows.some(row=>row.setup&&row.setup.stage!=='failed')))void refresh();},3000);
 }
 async function plans(){state.plans={...state.plans,loaded:false,error:''};publish();try{const p=await instances.plans();state.plans={...p,loaded:true,rows:p.plans};}catch(e){state.plans={...state.plans,loaded:true,error:e.message};}return publish();}
 async function accountRequest(method,...args){
@@ -180,7 +180,7 @@ export async function call(name,...args){
  case 'providers':return client.providers();case 'checkUsername':return client.usernameAvailable(args[0]);
  case 'setAutoJoin':return setAutoJoin(args[0]);
  case 'cancelAccount':joining=starting=false;account.cancel();await nativeCall('cancelAccount');return publish();
- case 'signOut':if(account.authorized())keepList(String(account.key()),null);await account.signOut();state.servers={state:'idle',rows:[]};state.instances=NO_LIST;return publish();
+ case 'signOut':instances.forget();if(account.authorized())keepList(String(account.key()),null);await account.signOut();state.servers={state:'idle',rows:[]};state.instances=NO_LIST;return publish();
  case 'view':state.view=args[0];if(state.view==='create')await plans();return publish();
  case 'refresh':case 'instances':case 'retry':return refresh();case 'plans':return plans();
  case 'applyUpdate':await nativeCall('applyUpdate');return publish();
@@ -197,7 +197,7 @@ export async function call(name,...args){
  case 'backToServers':return call('view','servers');
  case 'addServer':{const origin=serverOrigin(args[0].origin);const found=await nativeCall('probe',{origin});if(!found.ok)throw Error('No e-server answered at that address.');const row=await connections.add({...args[0],origin});await refresh();return {ok:true,row};}
  case 'removeServer':if(!confirm('Remove '+(args[1]||'this e-server')+' from your list?'))return {ok:false};await connections.remove(args[0]);return refresh();
- case 'createInstance':{const result=await instances.create(args[0]);const payment=result.checkout?await nativeCall('payment',{url:result.checkout}):'';pollDeadline=Date.now()+600000;await refresh();return {ok:true,...result,payment};}
+ case 'createInstance':{const result=await instances.create(args[0]);const payment=result.checkout?await nativeCall('payment',{url:result.checkout}):'';if(payment==='done')instances.bought(result.instance);await refresh();return {ok:true,...result,payment};}
  case 'changePlan':{const instance=await instances.changePlan(...args);await refresh();return {ok:true,instance};}
  case 'paymentMethod':return {ok:true,payment:await nativeCall('payment',{url:await instances.paymentMethod(args[0])})};
  case 'undoDeleteInstance':{const page=await instances.undo(args[0]),payment=page?await nativeCall('payment',{url:page}):'';if(page)pollDeadline=Date.now()+600000;await refresh();return {ok:true,payment};}
