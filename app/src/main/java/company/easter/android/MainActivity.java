@@ -30,7 +30,7 @@ import java.nio.ByteBuffer;
 public final class MainActivity extends Activity {
  static final String HOME="https://app.easter.local/", API="https://jyjshd22z3.execute-api.us-east-2.amazonaws.com";
  final ExecutorService network=Executors.newFixedThreadPool(4);
- WebView setup,remote; LinearLayout root; String token=""; volatile String origin=""; JSONObject saved;
+ WebView setup,remote; final Library library=new Library(this); /** The setup page's alone: a framed page is not given it, so it cannot use the interface. */ final String hostKey=UUID.randomUUID().toString(); LinearLayout root; String token=""; volatile String origin=""; JSONObject saved;
  ValueCallback<Uri[]> files; PermissionRequest media; boolean mediaPermissionPending;
  View fullscreen; WebChromeClient.CustomViewCallback fullscreenClosed;
  final Map<String,WebSocketClient> sockets=new ConcurrentHashMap<>();
@@ -85,13 +85,15 @@ public final class MainActivity extends Activity {
   setup=web();setup.addJavascriptInterface(new Bridge(),"AndroidHost");root.addView(setup,new LinearLayout.LayoutParams(-1,0,1));
   setup.setWebViewClient(new WebViewClient(){
    @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest r){
+    if(r.getUrl().toString().startsWith(Library.ORIGIN))return r.isForMainFrame()?empty():library.answer(r);
     if(!r.getUrl().toString().startsWith(HOME))return empty();
     try{String path=r.getUrl().getPath().substring(1);if(path.isEmpty())path="shell.html";
      if(path.contains(".."))return empty();String mime=path.endsWith(".mjs")||path.endsWith(".js")?"application/javascript":path.endsWith(".css")?"text/css":path.endsWith(".svg")?"image/svg+xml":path.endsWith(".png")?"image/png":"text/html";
+     if(path.equals("shell.html")){if(!r.isForMainFrame())return empty();String html=new String(Library.all(getAssets().open(path),4194304),"UTF-8").replaceFirst("<head>","<head><meta name=\"host-key\" content=\""+hostKey+"\">");return new WebResourceResponse(mime,"UTF-8",new ByteArrayInputStream(html.getBytes("UTF-8")));}
      return new WebResourceResponse(mime,"UTF-8",getAssets().open(path));
     }catch(Exception e){return empty();}
    }
-   @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){return !r.getUrl().toString().startsWith(HOME);}
+   @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){String url=r.getUrl().toString();return !(url.startsWith(HOME)||!r.isForMainFrame()&&url.startsWith(Library.ORIGIN));}
   });
   deviceId=getSharedPreferences("device",0).getString("id","");if(deviceId.isEmpty()){deviceId=UUID.randomUUID().toString();getSharedPreferences("device",0).edit().putString("id",deviceId).apply();}
   restore();setup.loadUrl(HOME+"shell.html");handle(getIntent());keepPush();Updater.schedule(this);try{getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(retryOnNetwork);}catch(Exception ignored){}
@@ -158,7 +160,7 @@ public final class MainActivity extends Activity {
    }
    @Override public boolean onShowFileChooser(WebView view,ValueCallback<Uri[]> callback,FileChooserParams params){if(files!=null)files.onReceiveValue(null);files=callback;Updater.choosingFile=true;try{startActivityForResult(params.createIntent(),41);}catch(Exception e){files.onReceiveValue(null);files=null;}return true;}
    @Override public void onPermissionRequest(PermissionRequest request){runOnUiThread(()->{
-    if(w!=remote||!mayRecord(request)){request.deny();return;}
+    if(w==remote?!mayRecord(request):!voice(request)){request.deny();return;}
     ArrayList<String> missing=new ArrayList<>();
     for(String resource:request.getResources()){
      String permission=mediaPermission(resource);
@@ -174,7 +176,7 @@ public final class MainActivity extends Activity {
    });}
    // A video's full-screen button: Android hands over the picture and the app shows it.
    @Override public void onShowCustomView(View view,CustomViewCallback callback){
-    if(w!=remote||fullscreen!=null){callback.onCustomViewHidden();return;}
+    if(fullscreen!=null){callback.onCustomViewHidden();return;}
     fullscreen=view;fullscreenClosed=callback;view.setBackgroundColor(0xff000000);
     addContentView(view,new FrameLayout.LayoutParams(-1,-1));root.setVisibility(View.INVISIBLE);
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -203,6 +205,8 @@ public final class MainActivity extends Activity {
   for(String resource:request.getResources())if(!PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource))return false;
   return true;
  }
+ /** The app's own Messages records voice messages, and nothing else in the setup page records. */
+ static boolean voice(PermissionRequest request){return (request.getOrigin().toString()+"/").startsWith(Library.ORIGIN)&&request.getResources().length==1&&PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(request.getResources()[0]);}
  static String mediaPermission(String resource){
   if(PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource))return android.Manifest.permission.CAMERA;
   if(PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource))return android.Manifest.permission.RECORD_AUDIO;
@@ -282,6 +286,7 @@ public final class MainActivity extends Activity {
     if(publicAccount!=null)view.evaluateJavascript("window.__eappAccount="+publicAccount+";window.dispatchEvent(new CustomEvent('e-app:account',{detail:window.__eappAccount}));",null);
     if("/desktop/chrome/".equals(path)){
      if(!inChrome)view.clearHistory();
+     if(!inChrome)setup.evaluateJavascript("window.__serverOpen&&window.__serverOpen("+JSONObject.quote(checked)+")",null);
      inChrome=true;
      return;
     }
@@ -361,25 +366,26 @@ public final class MainActivity extends Activity {
     if(headEnd>=0)html=html.substring(0,headEnd)+sheet+html.substring(headEnd);
    }
    in=new ByteArrayInputStream(html.getBytes("UTF-8"));}
-   else {
-    final HttpURLConnection connection=c;
-    final long start=status==206?rangeStart(c.getHeaderField("Content-Range")):0;
-    in=new FilterInputStream(in){
-     // WebView skips to the start of a requested range by itself. The server has already done
-     // that for a 206, so that first skip is counted and nothing is thrown away.
-     long skipped=0;
-     @Override public long skip(long n)throws IOException{if(skipped<start){long step=Math.min(n,start-skipped);skipped+=step;return step;}return super.skip(n);}
-     // A part's own size would be read as the whole file's and refuse a later start.
-     @Override public int available()throws IOException{return start>0?0:super.available();}
-     @Override public void close()throws IOException{super.close();connection.disconnect();}
-    };
-   }
+   else in=part(in,c,status);
    return new WebResourceResponse(type,"UTF-8",status,"Response",headers,in);
   }catch(Exception e){
    // The page itself could not be fetched: show what went wrong, not a line of grey text.
    if(request.isForMainFrame()){failedUrl=url;showingError=true;WebResourceResponse page=ConnectionError.page(this,e,address);if(page!=null)return page;}
    return new WebResourceResponse("text/plain","UTF-8",502,"Unavailable",Collections.emptyMap(),new ByteArrayInputStream("The e-server could not be reached.".getBytes()));
   }
+ }
+ /** A file's bytes as WebView wants them, the connection closed with them. */
+ static InputStream part(InputStream from,HttpURLConnection connection,int status){
+  final long start=status==206?rangeStart(connection.getHeaderField("Content-Range")):0;
+  return new FilterInputStream(from){
+   // WebView skips to the start of a requested range by itself. The server has already done
+   // that for a 206, so that first skip is counted and nothing is thrown away.
+   long skipped=0;
+   @Override public long skip(long n)throws IOException{if(skipped<start){long step=Math.min(n,start-skipped);skipped+=step;return step;}return super.skip(n);}
+   // A part's own size would be read as the whole file's and refuse a later start.
+   @Override public int available()throws IOException{return start>0?0:super.available();}
+   @Override public void close()throws IOException{super.close();connection.disconnect();}
+  };
  }
  /** The first byte of `bytes 100-200/300`, or 0. */
  static long rangeStart(String range){
@@ -438,12 +444,12 @@ public final class MainActivity extends Activity {
    @Override public void onError(Exception error){socketEvent(owner,requester,id,"error",JSONObject.NULL);}
   };socket.setConnectionLostTimeout(30);sockets.put(key,socket);socket.connect();
  }
- void home(){asleep=waking=lostPage=false;loaded="";hideOpening();leaveFullscreen();media=null;for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null){root.removeView(remote);remote.destroy();remote=null;}origin="";setup.setVisibility(View.VISIBLE);}
+ void home(){asleep=waking=lostPage=false;loaded="";hideOpening();leaveFullscreen();media=null;for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null){root.removeView(remote);remote.destroy();remote=null;}origin="";setup.setVisibility(View.VISIBLE);setup.evaluateJavascript("window.__serverOpen&&window.__serverOpen('')",null);}
  @Override public void onBackPressed(){
   if(updates.shown())return;
   if(fullscreen!=null){leaveFullscreen();return;}
   WebView view=remote;
-  if(view==null){setup.evaluateJavascript("window.eServerSetup.view('servers')",null);return;}
+  if(view==null){setup.evaluateJavascript("window.__back?window.__back():window.eServerSetup.view('servers')",null);return;}
   String url=view.getUrl();
   if(url!=null&&sameOrigin(url,origin)&&"/desktop/chrome/".equals(Uri.parse(url).getPath())){
    view.evaluateJavascript("document.querySelector('#server-pin-lock[open]')?'handled':window.eServerMobileBack?window.eServerMobileBack():null",result->{
@@ -472,7 +478,7 @@ public final class MainActivity extends Activity {
  static volatile boolean listening=false;
  @Override protected void onPause(){super.onPause();resumed=false;if(remote!=null)remote.onPause();}
  @Override protected void onResume(){super.onResume();resumed=true;if(remote!=null){remote.onResume();remote.evaluateJavascript("window.dispatchEvent(new Event('easter:session-check'))",null);}}
- @Override protected void onDestroy(){clock.removeCallbacks(retryError);try{getSystemService(ConnectivityManager.class).unregisterNetworkCallback(retryOnNetwork);}catch(Exception ignored){}updates.end();microsoft.cancel();network.shutdownNow();for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null)remote.destroy();setup.destroy();super.onDestroy();}
+ @Override protected void onDestroy(){clock.removeCallbacks(retryError);try{getSystemService(ConnectivityManager.class).unregisterNetworkCallback(retryOnNetwork);}catch(Exception ignored){}updates.end();microsoft.cancel();network.shutdownNow();library.end();for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null)remote.destroy();setup.destroy();super.onDestroy();}
  @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);handle(i);}
  // A woken call (Push): open the server it rings on, but only one this phone has opened before.
  void answer(Intent i){
@@ -535,7 +541,7 @@ public final class MainActivity extends Activity {
   }finally{c.disconnect();}
  }
  final class Bridge {
-  @JavascriptInterface public void call(String id,String operation,String payload){final int generation=authGeneration;network.execute(()->{Object value=null;String error=null;try{JSONObject p=new JSONObject(payload);switch(operation){
+  @JavascriptInterface public void call(String key,String id,String operation,String payload){if(!hostKey.equals(key))return;final int generation=authGeneration;final boolean shelf=operation.startsWith("library");(shelf?library.work:network).execute(()->{Object value=null;String error=null;try{JSONObject p=new JSONObject(payload);if(shelf)value=library.call(operation,p);else switch(operation){
    case "fetch":value=requestAt(p.getString("url"),p.optString("method","GET"),p.optString("body",""),false,generation);break;
    case "restore":value=saved==null?JSONObject.NULL:sanitized(saved);break;
    case "freshLaunch":value=freshLaunch&&origin.isEmpty();freshLaunch=false;break;
@@ -546,7 +552,7 @@ public final class MainActivity extends Activity {
    case "publicAccount":publicAccount=p.optJSONObject("account");value=true;break;
    case "microsoft":Updater.signingInUntil=System.currentTimeMillis()+600000;try{value=microsoft.signIn(MainActivity.this,generation);}finally{Updater.signingInUntil=0;}break;
    case "cancelMicrosoft":microsoft.cancel();value=true;break;
-   case "clear":synchronized(MainActivity.this){String previous=token;authGeneration++;token="";saved=null;persist();Push.forget(MainActivity.this,API,previous);revoke(previous);}runOnUiThread(()->{home();CookieManager.getInstance().removeAllCookies(null);CookieManager.getInstance().flush();});value=true;break;
+   case "clear":synchronized(MainActivity.this){String previous=token;authGeneration++;token="";saved=null;persist();Push.forget(MainActivity.this,API,previous);revoke(previous);library.wipe();}runOnUiThread(()->{home();CookieManager.getInstance().removeAllCookies(null);CookieManager.getInstance().flush();});value=true;break;
    case "cancelAccount":Updater.signingInUntil=0;synchronized(MainActivity.this){authGeneration++;}microsoft.cancel();value=true;break;
    case "probe":{String address=server(p.getString("origin"));HttpURLConnection c=(HttpURLConnection)new URL(address+"/healthz").openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(8000);c.setReadTimeout(8000);c.setRequestProperty("X-Easter-Desktop","e-server/1");try{boolean ok=false;if(c.getResponseCode()==200)try(InputStream in=c.getInputStream()){byte[] b=new byte[64];int length=in.read(b);ok=length>0&&new String(b,0,length,"UTF-8").trim().toLowerCase(Locale.ROOT).startsWith("ok");}value=new JSONObject().put("ok",ok);}finally{c.disconnect();}break;}
    case "awake":awake(server(p.getString("origin")),p.optBoolean("ready"));value=true;break;

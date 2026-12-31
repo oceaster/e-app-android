@@ -49,7 +49,9 @@ final class Updater {
  static volatile long signingInUntil=0;
  /** A call in the page (call.js says so) or one ringing or held by Android's calling system (Calls). */
  static volatile boolean pageCall=false;
- static boolean liveWork(){return choosingFile||System.currentTimeMillis()<signingInUntil||pageCall||Calls.busy();}
+ /** A film or a song of the app's own Media is playing. */
+ static volatile boolean libraryPlaying=false;
+ static boolean liveWork(){return choosingFile||System.currentTimeMillis()<signingInUntil||pageCall||libraryPlaying||Calls.busy();}
  /** Android wants the person to confirm this install (the first update, which e-app did not
   *  install itself). Kept across restarts: the next time e-app is in front it installs at once,
   *  so Android's confirmation appears while the person is there to answer it. */

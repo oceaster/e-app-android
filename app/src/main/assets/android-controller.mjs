@@ -3,6 +3,7 @@ import {CompanyAccount} from './company.mjs';
 import {Connections} from './connections.mjs';
 import {Instances,NO_LIST,beginList,answeredList,failedList,savedList} from './instances.mjs';
 import {serverOrigin} from './android-security.mjs';
+import {createLibrary} from './android-library.mjs';
 const client=new AccountClient({client:'e-app-android/0.1.0'});
 let notify=()=>{},account,connections,instances;
 let pollDeadline=0,lastRefresh=0;
@@ -42,6 +43,13 @@ async function wakeServer(origin){
    current:()=>turn===wakeTurn&&account.authorized()&&account.key()===id});
  }finally{if(turn===wakeTurn){state.waking='';publish();}}
 }
+// EVERY E-SERVER'S MEDIA AND MESSAGES IN ONE PLACE: the account's own list first, then those added by address.
+const library=createLibrary({who:()=>String(account?.key()??''),wake:origin=>wakeServer(origin),whole:()=>['ready','empty'].includes(state.instances.state)&&state.servers.state==='ready',rows:()=>{
+ const found=new Map();if(!account?.authorized())return [];
+ for(const row of state.instances.rows||[])if(row.origin&&row.role!=='pending')found.set(row.origin,{origin:row.origin,name:row.displayName,manages:row.rank==='owner'||row.rank==='admin'});
+ for(const row of state.servers.rows||[])if(!found.has(row.origin))found.set(row.origin,{origin:row.origin,name:row.label});
+ return [...found.values()];}});
+export const visiting=origin=>library.visiting(origin).catch(()=>{});
 const publish=()=>{Object.assign(state,account.view());state.autoJoin=account.authorized()?autoJoins()[account.key()]||'':'';if(joining||starting)state.accountBusy=true;void nativeCall('publicAccount',{account:state.account}).catch(()=>{});notify({...state});return {...state};};
 const credential=()=>account.credential();
 // HEALTH AND DIAGNOSTICS (e-cloud api/diagnostics.py): this app's crashes (MainActivity keeps the
@@ -187,6 +195,8 @@ export async function call(name,...args){
  case 'instanceRead':return answered(()=>instances.read(args[0],args[1]));
  case 'instanceZone':return answered(()=>instances.setZone(args[0],args[1]));
  case 'openBill':{const url=new URL(args[0]);if(edition!=='apk'||url.origin!=='https://invoice.stripe.com')throw Error('This bill cannot be opened here.');await nativeCall('external',{url:url.href});return {ok:true};}
+ case 'library':if(args[0]==='link'){const url=new URL(String(args[1]));if(url.protocol!=='https:')throw Error('This link cannot be opened here.');await nativeCall('external',{url:url.href});return {ok:true};}
+  return answered(()=>library.call(args[0],args.slice(1)));
  case 'state':return publish();case 'themeRefresh':return refreshTheme();
  case 'login':await account.login(...args);return refresh();
  case 'finish':await account.finish(...args);return refresh();
@@ -194,11 +204,11 @@ export async function call(name,...args){
  case 'providers':return client.providers();case 'checkUsername':return client.usernameAvailable(args[0]);
  case 'setAutoJoin':return setAutoJoin(args[0]);
  case 'cancelAccount':joining=starting=false;account.cancel();await nativeCall('cancelAccount');return publish();
- case 'signOut':instances.forget();if(account.authorized())keepList(String(account.key()),null);await account.signOut();state.servers={state:'idle',rows:[]};state.instances=NO_LIST;return publish();
+ case 'signOut':library.wipe();instances.forget();if(account.authorized())keepList(String(account.key()),null);await account.signOut();state.servers={state:'idle',rows:[]};state.instances=NO_LIST;return publish();
  case 'view':state.view=args[0];if(state.view==='create')await plans();return publish();
  case 'refresh':case 'instances':case 'retry':return refresh();case 'plans':return plans();
  case 'applyUpdate':await nativeCall('applyUpdate');return publish();
- case 'connect':account.require();if(!await wakeServer(args[0]))return {ok:false,cancelled:true};return nativeCall('connect',{origin:args[0]});
+ case 'connect':account.require();if(!await wakeServer(args[0]))return {ok:false,cancelled:true};window.eServerSetup.pauseLibrary();return nativeCall('connect',{origin:args[0]});
  // The server behind the open page went to sleep and the person is back (MainActivity.asleepScreen).
  case 'wakeOpenPage':{let ready=false;try{
   if(!state.instances.rows.some(row=>row.origin===args[0]))await refresh();

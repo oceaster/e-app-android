@@ -10,7 +10,8 @@ const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
 try{
  const page=await browser.newPage({viewport:{width:360,height:780}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
  const host=()=>{const account={picture:'https://lh3.googleusercontent.com/fixture',id:999,username:'fixture-owner',displayName:'Fixture Owner',passwordRequired:false,providers:[]};let rows=[{id:'fixture-connection',origin:'https://fixture.example',label:'Fixture server'}];const instance={id:'fixture-instance',displayName:'Fixture instance',domain:'fixture.example',role:'owner',rank:'owner',ownerName:'Fixture Owner',plan:{key:'plus',name:'Plus'},usage:{aiUsedNano:2e9,aiTotalNano:8e9,storageUsed:5e9,storageTotal:5e10},state:'active'};const invited={id:'guild',displayName:'Guild',role:'pending',ownerName:'Ada',inviteId:'i1',state:'active'};let list=[instance,invited];
- window.AndroidHost={call(id,op,payload){const p=JSON.parse(payload);let value=null;
+ window.AndroidHost={call(key,id,op,payload){const p=JSON.parse(payload);let value=null;
+  if(op==='libraryServers')value=Object.fromEntries(p.servers.map((one,at)=>[one,at]));
   if(op==='picture')value='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
   if(op==='app')value={version:'9.8.7',update:false};
   if(op==='external')(window.opened??=[]).push(p.url);

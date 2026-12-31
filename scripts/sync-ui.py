@@ -18,9 +18,12 @@ if check:
         raise SystemExit(0)
     scratch = tempfile.TemporaryDirectory()
     target = pathlib.Path(scratch.name)
-for name in ['shell.html','shell.mjs','setup-account.mjs','theme-shell.js','app-bar.css','shell.css','shell-bar-adapter.css','connections.css','asleep-screen.js']:
+for name in ['shell.html','shell.mjs','setup-account.mjs','theme-shell.js','app-bar.css','shell.css','shell-bar-adapter.css','connections.css','asleep-screen.js','library-frame.mjs']:
     shutil.copy2(source/'desktop'/name,target/name)
-shutil.copytree(source/'desktop/vendor',target/'vendor',dirs_exist_ok=True)
+# Copied whole: a file the desktop no longer has does not stay here.
+for name in ['vendor','library']:
+    shutil.rmtree(target/name,ignore_errors=True)
+    shutil.copytree(source/'desktop'/name,target/name)
 for name in ['company','connections','instances']:
     text=(source/f'desktop/{name}.cjs').read_text()
     text=text.replace("const {serverOrigin}=require('./security.cjs');", "import {serverOrigin} from './android-security.mjs';")
@@ -28,6 +31,12 @@ for name in ['company','connections','instances']:
     (target/f'{name}.mjs').write_text(text)
 html=(target/'shell.html').read_text().replace("script-src 'self';", "script-src 'self';").replace('<script src="theme-shell.js">','<link rel="stylesheet" href="android-shell.css"><script src="android-bridge.js"></script><script src="theme-shell.js">')
 (target/'shell.html').write_text(html)
+# The pretend e-servers of the desktop's library journey are this app's too (tests/library.mjs).
+servers=pathlib.Path(__file__).resolve().parents[1]/'tests/library-servers.cjs'
+if check and not (servers.is_file() and filecmp.cmp(source/'tests/library-servers.cjs',servers,shallow=False)):
+    raise SystemExit('Behind desktop e-app, run python3 scripts/sync-ui.py: tests/library-servers.cjs')
+if not check:
+    shutil.copy2(source/'tests/library-servers.cjs',servers)
 if check:
     stale=sorted(str(p.relative_to(target)) for p in target.rglob('*') if p.is_file()
                  and not ((shipped/p.relative_to(target)).is_file() and filecmp.cmp(p,shipped/p.relative_to(target),shallow=False)))
