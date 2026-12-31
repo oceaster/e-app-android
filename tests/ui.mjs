@@ -40,6 +40,8 @@ try{
   setTimeout(()=>window.__nativeReply(id,dropped?{error:'dropped'}:{value,error:null}),slow?800:0);
  }};};
  await page.addInitScript(host);
+ // A card beside the middle one is reached by turning to it, as a person does.
+ const bring=async name=>{for(let i=0;i<9;i++){if(await page.locator('#server-list [aria-current] .server-name').textContent()===name)break;await page.locator('#carousel-bar button').last().click();}await page.waitForTimeout(900);};
  await page.goto(`http://127.0.0.1:${server.address().port}/shell.html`);
  await page.getByRole('textbox',{name:'Username or Email'}).waitFor();
  assert.equal(await page.locator('header.site-header').count(),1);
@@ -50,7 +52,7 @@ try{
  await page.locator('#account-error').filter({hasText:/password|accepted|sign.in/i}).waitFor({timeout:10000});
  assert.deepEqual(errors,[]);await page.screenshot({path:'build/android-signin-360.png',fullPage:true});
  await page.getByRole('textbox',{name:'Username or Email'}).fill('fixture-owner');await page.locator('input[type=password]').first().fill('fixture-password');await page.getByRole('button',{name:'Sign in',exact:true}).click();
- await page.locator('#server-list button.server-connect').waitFor();assert.equal(await page.locator('#server-list .server-row').count(),2,'one server and one invitation');
+ await page.locator('#server-list .server-row:not(.twin) button.server-connect').waitFor();assert.equal(await page.locator('#server-list .server-row:not(.twin)').count(),2,'one server and one invitation');
  assert.match(await page.locator('[data-instance=fixture-instance]').innerText(),/Plus[\s\S]*Owner · Fixture Owner \(you\)/);assert.equal(await page.locator('[data-instance=fixture-instance] :is(.flag,.rank) svg').count(),2,'its region and its plan badge');
  assert.match(await page.locator('#servers-summary').innerText(),/^1 server, 1 awake$/);
  // A server's name is its owner's, set in that server's own Settings: the list offers no Rename.
@@ -58,7 +60,7 @@ try{
  assert.equal(await page.locator('#instance-create').isVisible(),true);assert.equal(await page.locator('#nodes-open').isVisible(),false,'a phone cannot be a node');
  assert.equal(await page.locator('#server-add').count(),0,'joining is by invitation only');
  await page.screenshot({path:'build/android-invitation-360.png',fullPage:true});
- await page.getByRole('button',{name:'Accept',exact:true}).click();await page.getByRole('button',{name:'Leave Guild',exact:true}).waitFor();
+ await page.waitForTimeout(700);assert.equal(await page.locator('#server-list [aria-current] .server-name').textContent(),'Guild','a new invitation comes to the middle');await page.getByRole('button',{name:'Accept',exact:true}).click();await page.getByRole('button',{name:'Leave Guild',exact:true}).waitFor();
  assert.deepEqual(await page.evaluate(()=>window.invitationCalls),[{action:'accept',inviteId:'i1'}]);
  // An update that waits says so on the list, with the way to install it, and the version is the app's own.
  assert.equal(await page.locator('#version').textContent(),'9.8.7 Android');
@@ -69,6 +71,7 @@ try{
  await page.screenshot({path:'build/android-update-360.png',fullPage:true});
  await page.getByRole('button',{name:'Install now and close e-app'}).click();assert.equal(await page.evaluate(()=>window.applied),1);
  await page.evaluate(()=>window.__appState({version:'9.8.7',update:false}));assert.equal(await page.locator('#update-ready').isVisible(),false);
+ await bring(await page.locator('[data-instance=fixture-instance] .server-name').textContent());
  // The APK sells nothing itself: its plan and card buttons open the website's account page.
  await page.evaluate(()=>{window.opened=[];});
  await page.locator('#instance-create').click();await page.locator('.server-plan').first().click();await page.locator('.server-card').first().click();
@@ -76,9 +79,22 @@ try{
  assert.equal(await page.locator('#create-instance-view').isVisible(),false);assert.equal(await page.locator('#change-plan-view').isVisible(),false);
  assert.equal(await page.locator('#plans-elsewhere').isVisible(),false);
  await page.locator('#account-pill .web-account-face.has-picture').waitFor();
+ // ONE SERVER IS A CARD, SWIPED THROUGH WITH A FINGER (Owen, 2026-12-31). The list goes round.
+ const middle=()=>page.evaluate(()=>{const c=document.querySelector('#server-list [aria-current]'),r=c.getBoundingClientRect();return {name:c.querySelector('.server-name').textContent,off:Math.abs(r.left+r.width/2-innerWidth/2)};});
+ const touch=await page.context().newCDPSession(page);await touch.send('Emulation.setTouchEmulationEnabled',{enabled:true});
+ const swipe=async(dx,dy=0)=>{const box=await page.locator('#server-list').boundingBox(),x=180-dx/2,y=box.y+90;
+  await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+  for(let i=1;i<=8;i++){await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+dx*i/8,y:y+dy*i/8}]});await page.waitForTimeout(16);}
+  await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await page.waitForTimeout(900);};
+ const first=await middle();assert.ok(first.off<1);
+ await swipe(-140);const second=await middle();assert.notEqual(second.name,first.name);assert.ok(second.off<1);
+ await swipe(-140);assert.equal((await middle()).name,first.name,'and round to the first again');
+ await swipe(8,-120);assert.equal((await middle()).name,first.name,'scrolling the page turns nothing');
+ await touch.send('Emulation.setTouchEmulationEnabled',{enabled:false});await page.evaluate(()=>scrollTo(0,0));
+ await page.screenshot({path:'build/android-cards-360.png'});
  // The same servers as a list, remembered on this phone, with the same actions.
  await page.locator('#layout-switch').click();await page.locator('#server-rack .unit').first().waitFor();
- assert.equal(await page.locator('#server-list .server-row').count(),0);assert.equal(await page.locator('#server-rack .unit').count(),2);
+ assert.equal(await page.locator('#server-list .server-row:not(.twin)').count(),0);assert.equal(await page.locator('#server-rack .unit').count(),2);
  assert.equal(await page.evaluate(()=>localStorage.getItem('e-server-layout')),'list');
  const unit=page.locator('.unit[data-server=fixture-instance]');
  assert.equal(await unit.locator('.face .server-connect').isEnabled(),true);
@@ -87,22 +103,22 @@ try{
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'the list fits a narrow phone');
  await page.screenshot({path:'build/android-list-360.png',fullPage:true});
  await page.evaluate(()=>{window.opened=[];});await unit.locator('.server-plan').click();assert.equal((await page.evaluate(()=>window.opened)).length,1);
- await page.locator('#layout-switch').click();await page.locator('#server-list .server-row').first().waitFor();
+ await page.locator('#layout-switch').click();await page.locator('#server-list .server-row:not(.twin)').first().waitFor();
  // An unstable connection disables what it must; nothing leaves the screen.
- const rows=await page.locator('#server-list .server-row').count();
+ const rows=await page.locator('#server-list .server-row:not(.twin)').count();
  await page.evaluate(()=>{window.unstable=true;return window.eServerSetup.refresh();});
  assert.equal(await page.locator('#instance-create').isVisible(),true);assert.equal(await page.locator('#instance-create').isDisabled(),true);
- assert.equal(await page.locator('#server-list .server-row').count(),rows);
+ assert.equal(await page.locator('#server-list .server-row:not(.twin)').count(),rows);
  assert.equal(await page.locator('.server-delete').first().isDisabled(),true);
  await page.evaluate(()=>{window.unstable=false;return window.eServerSetup.refresh();});
  assert.equal(await page.locator('#instance-create').isEnabled(),true);assert.equal(await page.locator('.server-delete').first().isEnabled(),true);
  // Auto Join: choosing it never connects; only a fresh launch that signed itself in does.
- const auto=page.locator('#server-list .server-row').first().locator('.server-auto-join');
+ const auto=page.locator('#server-list .server-row:not(.twin)').first().locator('.server-auto-join');
  assert.equal(await auto.textContent(),'Auto Join');await auto.click();
- const off=page.locator('.server-auto-join[data-on=true]');await off.waitFor();
+ const off=page.locator('.server-row:not(.twin) .server-auto-join[data-on=true]');await off.waitFor();
  assert.equal(await off.textContent(),'Disable');assert.equal(await off.locator('svg').count(),1);
  const box=await off.boundingBox(),row=await page.locator('#server-list .server-actions').first().boundingBox();
- assert.ok(row.x+row.width-box.x-box.width<16&&box.y>=row.y&&box.y+box.height<=row.y+row.height,'auto join sits at the right end of the actions');
+ assert.ok(box.x>=row.x&&box.x+box.width<=row.x+row.width&&box.y>=row.y&&box.y+box.height<=row.y+row.height,'auto join sits within the actions');
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'the actions wrap rather than scroll');
  await page.screenshot({path:'build/android-autojoin-360.png',fullPage:true});
  const connected=()=>page.evaluate(()=>sessionStorage.connected||'');
@@ -112,7 +128,7 @@ try{
  await page.evaluate(()=>{sessionStorage.down='yes';});await relaunch('yes');assert.equal(await connected(),'','a server that does not answer leaves the list');await page.evaluate(()=>{sessionStorage.down='';});
  await relaunch('no');assert.equal(await connected(),'','a recreated view stays on the list');
  // The list never says "none" unless the service did. The last known list is there at once.
- const look=()=>page.evaluate(()=>({state:document.querySelector('#client-servers').dataset.state,empty:!document.querySelector('#servers-empty').hidden,rows:document.querySelectorAll('.server-row').length,old:document.querySelector('#instances-error').hidden?'':document.querySelector('#instances-error-text').textContent}));
+ const look=()=>page.evaluate(()=>({state:document.querySelector('#client-servers').dataset.state,empty:!document.querySelector('#servers-empty').hidden,rows:document.querySelectorAll('.server-row:not(.twin)').length,old:document.querySelector('#instances-error').hidden?'':document.querySelector('#instances-error-text').textContent}));
  const reopen=async set=>{await page.evaluate(values=>{for(const [key,value] of Object.entries(values))sessionStorage[key]=value;},set);await page.reload();};
  const watchEmpty=()=>page.addInitScript(()=>{document.addEventListener('DOMContentLoaded',()=>new MutationObserver(()=>{const empty=document.querySelector('#servers-empty'),pane=document.querySelector('#client-servers');if(empty&&!empty.hidden&&!pane.hidden)window.saidEmpty=true;}).observe(document.body,{subtree:true,attributes:true,childList:true}));});
  await watchEmpty();
@@ -133,14 +149,14 @@ try{
  assert.equal(await page.locator('#account-root').isVisible(),false);
  for(let i=0;i<200&&!await off.isVisible();i++){assert.equal(await page.locator('#account-root').isVisible(),false,'no sign-in form while restoring');await page.waitForTimeout(50);}
  await off.waitFor();
- await off.click();await page.waitForFunction(()=>!document.querySelector('.server-auto-join[data-on=true]'));
+ await off.click();await page.waitForFunction(()=>!document.querySelector('.server-row:not(.twin) .server-auto-join[data-on=true]'));
  assert.equal(await page.evaluate(()=>localStorage.getItem('auto-join')),'{}');
  assert.deepEqual(errors,[]);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.screenshot({path:'build/android-servers-360.png',fullPage:true});
  // GOOGLE PLAY'S EDITION: nothing to buy, change or pay for, for an owner as for a member, and no link to where one could.
  const agent=await page.evaluate(()=>navigator.userAgent);
  const store=await browser.newPage({viewport:{width:360,height:780},userAgent:agent+' EasterAndroid/0.1.0 EasterStore/play'});store.on('pageerror',e=>errors.push(e.message));
  await store.addInitScript(host);await store.addInitScript(()=>{sessionStorage.signedIn='yes';sessionStorage.fresh='no';});
- await store.goto(`http://127.0.0.1:${server.address().port}/shell.html`);await store.locator('.server-delete').waitFor();
+ await store.goto(`http://127.0.0.1:${server.address().port}/shell.html`);await store.locator('.server-row:not(.twin) .server-delete').waitFor();
  for(const sold of ['#instance-create','.server-plan','.server-card'])assert.equal(await store.locator(sold).first().isVisible(),false,sold);
  assert.equal(await store.locator('#servers-open').isVisible(),true);
  assert.equal(await store.locator('#plans-elsewhere').isVisible(),true);
@@ -152,6 +168,7 @@ try{
  for(const sold of ['.server-plan','.server-card'])assert.equal(await kept.locator(sold).isVisible(),false,sold);
  assert.doesNotMatch(await store.locator('#client-servers').innerText(),/\$|cost|bill|upgrade|website|payment method|buy/i,'nor in the list');
  assert.equal(await store.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+ const asks=await store.locator('#server-list .server-row').boundingBox();assert.ok(asks.x>=12&&asks.x+asks.width<=348,'an invitation above the list keeps the column');
  await store.screenshot({path:'build/android-play-360.png',fullPage:true});
  await store.evaluate(()=>{sessionStorage.none='yes';});await store.reload();await store.locator('#servers-empty').waitFor();
  assert.doesNotMatch(await store.locator('#client-servers').innerText(),/create|buy/i);assert.equal(await store.locator('#plans-elsewhere').isVisible(),false);
