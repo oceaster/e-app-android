@@ -56,7 +56,7 @@ final class Library {
    case "libraryPart":{File file=upload(p.getString("upload"));byte[] part=Base64.decode(p.getString("data"),Base64.NO_WRAP);if(file.length()+part.length>FILE_LIMIT)throw new IOException();try(FileOutputStream out=new FileOutputStream(file,true)){out.write(part);}return true;}
    case "librarySend":return send(p);
    case "libraryPictures":{String server=known(p.getString("server"));JSONArray list=p.getJSONArray("list");int mine=turn;
-    for(int i=0;i<Math.min(list.length(),600);i++){String where=list.getString(i);if(PICTURE.matcher(where).matches()&&!picture(where).exists())pictures.execute(()->{if(mine==turn&&!picture(where).exists())fetchPicture(server,where,mine);});}
+    for(int i=0;i<Math.min(list.length(),6000);i++){String where=list.getString(i);if(PICTURE.matcher(where).matches()&&!picture(where).exists())pictures.execute(()->{if(mine==turn&&!picture(where).exists())fetchPicture(server,where,mine);});}
     return true;}
    case "libraryPlaying":Updater.libraryPlaying=p.optBoolean("on");return true;
   }

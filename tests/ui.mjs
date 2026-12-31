@@ -60,7 +60,7 @@ try{
  assert.equal(await page.locator('#instance-create').isVisible(),true);assert.equal(await page.locator('#nodes-open').isVisible(),false,'a phone cannot be a node');
  assert.equal(await page.locator('#server-add').count(),0,'joining is by invitation only');
  await page.screenshot({path:'build/android-invitation-360.png',fullPage:true});
- await page.waitForTimeout(700);assert.equal(await page.locator('#server-list [aria-current] .server-name').textContent(),'Guild','a new invitation comes to the middle');await page.getByRole('button',{name:'Accept',exact:true}).click();await page.getByRole('button',{name:'Leave Guild',exact:true}).waitFor();
+ await page.waitForTimeout(700);assert.equal(await page.locator('#server-list [aria-current] .server-name').textContent(),'Guild','a new invitation comes to the middle');await page.getByRole('button',{name:'Accept the invitation to Guild'}).click();await page.getByRole('button',{name:'Leave Guild',exact:true}).waitFor();
  assert.deepEqual(await page.evaluate(()=>window.invitationCalls),[{action:'accept',inviteId:'i1'}]);
  // An update that waits says so on the list, with the way to install it, and the version is the app's own.
  assert.equal(await page.locator('#version').textContent(),'9.8.7 Android');

@@ -18,7 +18,7 @@ if check:
         raise SystemExit(0)
     scratch = tempfile.TemporaryDirectory()
     target = pathlib.Path(scratch.name)
-for name in ['shell.html','shell.mjs','setup-account.mjs','theme-shell.js','app-bar.css','shell.css','shell-bar-adapter.css','connections.css','asleep-screen.js','library-frame.mjs','island.mjs','carousel.mjs','island.css']:
+for name in ['shell.html','shell.mjs','setup-account.mjs','theme-shell.js','app-bar.css','shell.css','shell-bar-adapter.css','connections.css','asleep-screen.js','library-frame.mjs','island.mjs','island.css']:
     shutil.copy2(source/'desktop'/name,target/name)
 # Copied whole: a file the desktop no longer has does not stay here.
 for name in ['vendor','library']:
