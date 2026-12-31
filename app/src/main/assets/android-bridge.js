@@ -4,11 +4,10 @@
 const edition=document.documentElement.dataset.edition=/ EasterStore\/play\b/.test(navigator.userAgent)?'play':'apk';
 document.addEventListener('DOMContentLoaded',()=>{
  if(edition!=='play')return;
- document.querySelector('#client-servers .workspace-description').textContent='Choose a server to connect.';
  document.querySelector('#servers-empty .client-copy').textContent='Ask an owner or admin of an e-server to invite you. Invitations appear here.';
  const note=document.createElement('p');note.className='client-hint';note.id='plans-elsewhere';
  note.textContent='Plans and payments are not managed in this app.';
- document.querySelector('#server-list').after(note);
+ document.querySelector('#server-rack').after(note);
 });
 // The shared account client needs AbortSignal.any, which a WebView older than 116 does not have:
 // without it no request is ever sent and nobody can sign in.
@@ -29,4 +28,4 @@ let started,done=false;const loaded=import('./android-controller.mjs').then(m=>{
 const anytime=new Set(['state','cancelAccount']);
 const invoke=(name,...args)=>loaded.then(()=>done||anytime.has(name)?controller.call(name,...args):started.then(()=>controller.call(name,...args)));
 window.eServerSetup={theme:'system',onState(fn){listeners.add(fn);fn(last);return()=>listeners.delete(fn);}};
-for(const name of ['state','connect','wakeOpenPage','backToServers','view','refresh','removeServer','instances','setAutoJoin','plans','checkUsername','accountRequest','undoDeleteInstance','deleteInstance','leaveInstance','invitation','retry','download','applyUpdate','login','provider','providers','finish','cancelAccount','signOut','themeRefresh'])window.eServerSetup[name]=(...args)=>invoke(name,...args);
+for(const name of ['state','connect','wakeOpenPage','backToServers','view','refresh','removeServer','instances','instanceRead','instanceZone','openBill','setAutoJoin','plans','checkUsername','accountRequest','undoDeleteInstance','deleteInstance','leaveInstance','invitation','retry','download','applyUpdate','login','provider','providers','finish','cancelAccount','signOut','themeRefresh'])window.eServerSetup[name]=(...args)=>invoke(name,...args);

@@ -1,4 +1,4 @@
 /* Google Play's edition shows nothing to buy, change or pay for (android-bridge.js). */
-html[data-edition=play] :is(#instance-create,.server-plan,.server-card,.server-meter:has(+.server-meter)){display:none}
+html[data-edition=play] :is(#instance-create,.server-plan,.server-card){display:none}
 html[data-edition=play] #client-servers:not(:has(.server-delete)) #plans-elsewhere,
 html:not([data-edition=play]) #plans-elsewhere{display:none}

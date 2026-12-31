@@ -180,8 +180,13 @@ async function accountRequest(method,...args){
  default:throw Error('This account action is unavailable.');
  }return {ok:true,value};
 }
+// What My Servers' list asks about one server. A refusal keeps its status, which the list has words for.
+async function answered(work){account.require();try{return {ok:true,value:await work()};}catch(error){return {ok:false,status:error.status||0,error:error.message};}}
 export async function call(name,...args){
  switch(name){
+ case 'instanceRead':return answered(()=>instances.read(args[0],args[1]));
+ case 'instanceZone':return answered(()=>instances.setZone(args[0],args[1]));
+ case 'openBill':{const url=new URL(args[0]);if(edition!=='apk'||url.origin!=='https://invoice.stripe.com')throw Error('This bill cannot be opened here.');await nativeCall('external',{url:url.href});return {ok:true};}
  case 'state':return publish();case 'themeRefresh':return refreshTheme();
  case 'login':await account.login(...args);return refresh();
  case 'finish':await account.finish(...args);return refresh();

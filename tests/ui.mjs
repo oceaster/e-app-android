@@ -27,6 +27,9 @@ try{
    else if(path.endsWith('/instances/guild/invitations')){const sent=JSON.parse(p.body);window.invitationCalls=[...(window.invitationCalls||[]),sent];if(sent.action==='accept')Object.assign(invited,{role:'member',rank:'user',domain:'guild.example',plan:{key:'basic',name:'Basic'}});body={ok:true};}
    else if(path.endsWith('/instances/fixture-instance')&&p.method==='PATCH'){Object.assign(instance,JSON.parse(p.body));body={instance};}
    else if(path.endsWith('/instance-plans'))body={configured:true,mode:'test',plans:[{key:'fixture',name:'Fixture plan',monthlyPence:3999,currency:'USD'}]};
+   if(path.endsWith('/runtime'))body={runtime:{client_connections:2,active_turns:1},derived:{status:'serving'}};
+   if(path.endsWith('/schedule')){if(p.method==='PUT')window.zoned=JSON.parse(p.body);body={zone:'UTC'};}
+   if(path.endsWith('/billing')){status=404;body={error:'not_found'};}
    if(path.endsWith('/instances')&&sessionStorage.odd==='yes')body={};
    if(path.endsWith('/instances')&&sessionStorage.none==='yes')body={instances:[]};
    if((window.unstable||sessionStorage.cut==='yes')&&/instances|connections/.test(path)){status=503;body={error:'unavailable'};}
@@ -47,7 +50,8 @@ try{
  assert.deepEqual(errors,[]);await page.screenshot({path:'build/android-signin-360.png',fullPage:true});
  await page.getByRole('textbox',{name:'Username or Email'}).fill('fixture-owner');await page.locator('input[type=password]').first().fill('fixture-password');await page.getByRole('button',{name:'Sign in',exact:true}).click();
  await page.locator('#server-list button.server-connect').waitFor();assert.equal(await page.locator('#server-list .server-row').count(),2,'one server and one invitation');
- assert.match(await page.locator('[data-instance=fixture-instance]').innerText(),/Plus[\s\S]*Owner · Fixture Owner \(you\)[\s\S]*\$2\.00 \/ \$8\.00[\s\S]*5 GB \/ 50 GB/);
+ assert.match(await page.locator('[data-instance=fixture-instance]').innerText(),/Plus[\s\S]*Owner · Fixture Owner \(you\)/);assert.equal(await page.locator('[data-instance=fixture-instance] :is(.flag,.rank) svg').count(),2,'its region and its plan badge');
+ assert.match(await page.locator('#servers-summary').innerText(),/^1 server, 1 awake$/);
  // A server's name is its owner's, set in that server's own Settings: the list offers no Rename.
  assert.equal(await page.locator('#server-list .server-rename').count(),0,'no rename on the list');
  assert.equal(await page.locator('#instance-create').isVisible(),true);assert.equal(await page.locator('#nodes-open').isVisible(),false,'a phone cannot be a node');
@@ -71,6 +75,18 @@ try{
  assert.equal(await page.locator('#create-instance-view').isVisible(),false);assert.equal(await page.locator('#change-plan-view').isVisible(),false);
  assert.equal(await page.locator('#plans-elsewhere').isVisible(),false);
  await page.locator('#account-pill .web-account-face.has-picture').waitFor();
+ // The same servers as a list, remembered on this phone, with the same actions.
+ await page.locator('#layout-switch').click();await page.locator('#server-rack .unit').first().waitFor();
+ assert.equal(await page.locator('#server-list .server-row').count(),0);assert.equal(await page.locator('#server-rack .unit').count(),2);
+ assert.equal(await page.evaluate(()=>localStorage.getItem('e-server-layout')),'list');
+ const unit=page.locator('.unit[data-server=fixture-instance]');
+ assert.equal(await unit.locator('.face .server-connect').isEnabled(),true);
+ if(await unit.locator('.pull').getAttribute('aria-expanded')!=='true')await unit.locator('.pull').click();
+ await unit.locator('.server-delete').waitFor();assert.match(await unit.innerText(),/Awake[\s\S]*People connected\s*2/);
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'the list fits a narrow phone');
+ await page.screenshot({path:'build/android-list-360.png',fullPage:true});
+ await page.evaluate(()=>{window.opened=[];});await unit.locator('.server-plan').click();assert.equal((await page.evaluate(()=>window.opened)).length,1);
+ await page.locator('#layout-switch').click();await page.locator('#server-list .server-row').first().waitFor();
  // An unstable connection disables what it must; nothing leaves the screen.
  const rows=await page.locator('#server-list .server-row').count();
  await page.evaluate(()=>{window.unstable=true;return window.eServerSetup.refresh();});
@@ -125,13 +141,19 @@ try{
  await store.addInitScript(host);await store.addInitScript(()=>{sessionStorage.signedIn='yes';sessionStorage.fresh='no';});
  await store.goto(`http://127.0.0.1:${server.address().port}/shell.html`);await store.locator('.server-delete').waitFor();
  for(const sold of ['#instance-create','.server-plan','.server-card'])assert.equal(await store.locator(sold).first().isVisible(),false,sold);
+ assert.equal(await store.locator('#servers-open').isVisible(),true);
  assert.equal(await store.locator('#plans-elsewhere').isVisible(),true);
  const said=await store.locator('#client-servers').innerText();
- assert.doesNotMatch(said,/\$|create|upgrade|website|payment method/i);assert.match(said,/5 GB \/ 50 GB/);
+ assert.doesNotMatch(said,/\$|create|upgrade|website|payment method|buy/i);
+ await store.locator('#layout-switch').click();const kept=store.locator('.unit').first();await kept.waitFor();
+ if(await kept.locator('.pull').getAttribute('aria-expanded')!=='true')await kept.locator('.pull').click();
+ await kept.locator('.server-delete').waitFor();
+ for(const sold of ['.server-plan','.server-card'])assert.equal(await kept.locator(sold).isVisible(),false,sold);
+ assert.doesNotMatch(await store.locator('#client-servers').innerText(),/\$|cost|bill|upgrade|website|payment method|buy/i,'nor in the list');
  assert.equal(await store.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
  await store.screenshot({path:'build/android-play-360.png',fullPage:true});
  await store.evaluate(()=>{sessionStorage.none='yes';});await store.reload();await store.locator('#servers-empty').waitFor();
- assert.doesNotMatch(await store.locator('#client-servers').innerText(),/create/i);assert.equal(await store.locator('#plans-elsewhere').isVisible(),false);
+ assert.doesNotMatch(await store.locator('#client-servers').innerText(),/create|buy/i);assert.equal(await store.locator('#plans-elsewhere').isVisible(),false);
  assert.deepEqual(errors,[]);
  console.log('PASS: 360px sign-in, refusal, sign-in success, merged instances, no rename, invitation, plans, no overflow or page exceptions');
 }finally{await browser.close();server.close();}
