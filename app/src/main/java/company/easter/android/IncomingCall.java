@@ -31,6 +31,20 @@ public final class IncomingCall extends Activity {
   }
  }
 
+ /** Who is calling became known while it rang: draw it. Whether any screen was there to draw on. */
+ static boolean refreshAll(Calls.Ringing ringing) {
+  boolean drawn = false;
+  synchronized (open) {
+   for (WeakReference<IncomingCall> ref : open) {
+    IncomingCall screen = ref.get();
+    if (screen == null || !ringing.id.equals(screen.id) || screen.isFinishing()) continue;
+    screen.runOnUiThread(() -> { if (!screen.isFinishing()) screen.setContentView(screen.build(ringing)); });
+    drawn = true;
+   }
+  }
+  return drawn;
+ }
+
  String id;
 
  @Override protected void onCreate(Bundle state) {

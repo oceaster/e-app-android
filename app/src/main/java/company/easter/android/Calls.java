@@ -70,12 +70,37 @@ final class Calls {
   new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
    if (current == ringing && !ringing.answered) ended(context, ringing.id, "missed");
   }, 70_000);
-  lookUp(ringing);
+  boolean asked = lookUp(ringing);
   if (!ringThroughTelecom(context, ringing)) showRinging(context, ringing);
+  if (!asked) nameLater(context, ringing);
  }
 
- /** GET {origin}/api/calls/{id} and the caller's face, with this phone's own cookies. ~3s at most. */
- static void lookUp(Ringing ringing) {
+ /**
+  * A phone the push has just woken may have no network for a moment, and then the caller had no
+  * name (2026-12-30: UnknownHostException). It rings at once all the same; this keeps asking while
+  * it rings and puts the name on the ringing screen when it comes. Android remembers a failed
+  * address for two seconds, so asking sooner gets the same failure back. Push thread, ~20s allowed.
+  */
+ static void nameLater(Context context, Ringing ringing) {
+  boolean asked = false;
+  for (int left = 5; left > 0 && !asked; left--) {
+   try { Thread.sleep(2100); } catch (InterruptedException e) { return; }
+   if (current != ringing || ringing.answered) return;
+   asked = lookUp(ringing);
+  }
+  if (ringing.name.isEmpty() || current != ringing || ringing.answered) return;
+  CallService.Call connection = ringing.connection;
+  if (connection != null) connection.setCallerDisplayName(ringing.name, TelecomManager.PRESENTATION_ALLOWED);
+  // Any change to the notification touches its ringtone (marked "alert once", Android stopped it),
+  // so it is left alone while the full screen can show the name instead.
+  if (IncomingCall.refreshAll(ringing)) return;
+  showRinging(context, ringing);
+  if (current != ringing || ringing.answered) stopRinging(context);   // it ended meanwhile
+ }
+
+ /** GET {origin}/api/calls/{id} and the caller's face, with this phone's own cookies. ~3s at most.
+  *  False when the server could not be reached, which is worth asking again; an answer is not. */
+ static boolean lookUp(Ringing ringing) {
   try {
    JSONObject call = new JSONObject(new String(get(ringing.origin, "/api/calls/" + Uri.encode(ringing.id), 1500), "UTF-8"));
    ringing.name = call.optString("with", "");
@@ -88,7 +113,9 @@ final class Calls {
    }
   } catch (Exception e) {
    android.util.Log.i("EasterAndroid", "Caller details unavailable: " + e.getClass().getSimpleName());
+   return !(e instanceof java.io.IOException) || !ringing.name.isEmpty();
   }
+  return true;
  }
 
  static byte[] get(String origin, String path, int timeout) throws Exception {
