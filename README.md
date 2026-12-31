@@ -50,9 +50,10 @@ One app, one package name, one signing key and one version number, built two way
   This goes by the edition and never by the account: Google's reviewers see what everybody sees.
   It targets Android 16 (API 36), which Google Play requires.
 
-`bash scripts/build.sh play`, with the signing variables below, writes
-`build/play/Easter-e-app-Google-Play.aab` for the Play Console. Upload it from the same commit as
-the APK release.
+`bash scripts/build.sh release` always builds both from one commit and `scripts/check-editions.sh`
+checks the finished files; every push checks the debug builds of both on GitHub. Before a release,
+`build/release/Easter-e-app-Google-Play-check.apk` is tried on staging as the Google Play tester.
+Keep `build/release/Easter-e-app-Google-Play.aab` for the Play Console, whether or not it is uploaded.
 
 ## Direct APK releases
 

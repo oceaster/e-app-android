@@ -1,5 +1,7 @@
-name: Android APK
+name: Android editions
 on: [push, pull_request, workflow_dispatch]
+permissions:
+ contents: read
 jobs:
  build:
   runs-on: ubuntu-latest
@@ -8,14 +10,15 @@ jobs:
   steps:
    - uses: actions/checkout@v4
    - uses: actions/setup-java@v4
-     with: {distribution: temurin, java-version: '17'}
+     with: {distribution: temurin, java-version: '21'}
    - uses: android-actions/setup-android@v3
      with:
       packages: platform-tools
       log-accepted-android-sdk-licenses: false
-   - run: sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
-   - run: bash scripts/fetch-deps.sh
-   - run: bash scripts/build.sh
+   - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+   # The real Firebase settings stay out of this repository; a check needs only the file's shape.
+   - run: cp tests/google-services.fixture.json app/google-services.json
+   - run: JAVA_HOME_21="$JAVA_HOME" bash scripts/build.sh
    - uses: actions/setup-node@v4
      with: {node-version: '22'}
    - run: npm ci
@@ -26,4 +29,5 @@ jobs:
       name: e-app-android-debug
       path: |
        build/e-app-debug.apk
+       build/e-app-play-debug.apk
        build/android-*.png

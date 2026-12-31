@@ -43,6 +43,7 @@ android {
  lint { checkReleaseBuilds false }
 }
 dependencies {
+ testImplementation 'junit:junit:4.13.2'
  implementation('org.java-websocket:Java-WebSocket:1.6.0') { exclude group: 'org.slf4j' }
  implementation 'org.slf4j:slf4j-api:1.7.36'
  // Ringing a closed phone (Owen, 2026-12-22): Firebase Cloud Messaging, versions pinned by the BoM.
