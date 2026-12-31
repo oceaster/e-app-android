@@ -72,8 +72,8 @@ try{
  const shelf=page.frameLocator('#library iframe'),media=shelf.frameLocator('#media'),letters=shelf.frameLocator('#messages'),pad=shelf.locator('#server-pin-ask');
  const enter=async pin=>{for(const digit of pin)await pad.getByRole('button',{name:digit,exact:true}).click();await pad.locator('#pin-submit').click();};
  // A server without a PIN is here at once; the others once they are chosen.
- await shelf.getByRole('button',{name:'Studio, up to date'}).waitFor();
- for(const [name,pin] of [['Home','1234'],['Cloud','9999']]){await shelf.locator('#servers li button').filter({hasText:name}).click();await pad.locator('.pin-server').filter({hasText:name}).waitFor();await enter(pin);await shelf.getByRole('button',{name:name+', up to date'}).waitFor();}
+ await shelf.locator('#sources-open').click();await page.screenshot({path:'build/android-sources-360.png'});await shelf.getByRole('button',{name:'Studio, up to date'}).waitFor();await shelf.locator('#sources-open').click();
+ for(const [name,pin] of [['Home','1234'],['Cloud','9999']]){await shelf.locator('#sources-open').click();await shelf.locator('#sources-list button').filter({hasText:name}).click();await pad.locator('.pin-server').filter({hasText:name}).waitFor();await enter(pin);await shelf.locator('#sources-list button[data-live]').filter({hasText:name}).waitFor({state:'attached'});}
  await shelf.locator('#libraries [data-library=music]').click();
  for(const title of ['Paper Boats','Harbour Lights','Open Door'])await media.getByText(title).first().waitFor();
  assert.equal(await media.getByText('Secret holiday').count(),0);
