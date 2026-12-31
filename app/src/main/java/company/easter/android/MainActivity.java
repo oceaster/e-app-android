@@ -523,8 +523,13 @@ public final class MainActivity extends Activity {
  JSONObject request(String url,String method,String body,boolean handoff)throws Exception{
   return requestAt(url,method,body,handoff,authGeneration);
  }
+ /** Where this account's sign-in may be sent. Waking a server is the one operation outside /v2/accounts/;
+  *  without it every wake was refused here, before it was sent (found 2026-12-30). */
+ static boolean accountOperation(String url,String method){
+  return url.startsWith(API+"/v2/accounts/")||("POST".equals(method)&&url.startsWith(API+"/v2/instances/")&&url.substring(API.length()).matches("/v2/instances/[A-Za-z0-9_-]+/wake"));
+ }
  JSONObject requestAt(String url,String method,String body,boolean handoff,int generation)throws Exception{
-  if(!url.startsWith(API+"/v2/accounts/")&&!handoff)throw new Exception("This account operation is unavailable.");
+  if(!accountOperation(url,method)&&!handoff)throw new Exception("This account operation is unavailable.");
   HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout(29000);c.setRequestMethod(method);c.setRequestProperty("Accept","application/json");if(!token.isEmpty())c.setRequestProperty("Authorization","Bearer "+token);
   if(handoff){c.setRequestProperty("Origin",origin);c.setRequestProperty("X-Easter-Desktop","e-server/1");c.setRequestProperty("X-Easter-Desktop-Request","1");String cookies=CookieManager.getInstance().getCookie(origin);if(cookies!=null)c.setRequestProperty("Cookie",cookies);}
   if(!body.isEmpty()){c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");try(OutputStream o=c.getOutputStream()){o.write(body.getBytes("UTF-8"));}}
