@@ -93,6 +93,13 @@ try{
  await page.evaluate(()=>window.__back());await letters.locator('.app-messages[data-view=list]').waitFor();
  await page.screenshot({path:'build/android-people-360.png'});
  await page.evaluate(()=>window.__back());await page.locator('#server-list button.server-connect').first().waitFor();
+ // What plays is on every page, in one bar along the bottom that covers nothing; Back closes its player first.
+ const island=page.locator('#shell-music');await island.getByText('Open Door').waitFor();
+ assert.ok(await page.evaluate(()=>{const bar=document.getElementById('shell-music').getBoundingClientRect();return Math.abs(bar.bottom-innerHeight)<1&&bar.width===innerWidth&&document.documentElement.scrollWidth<=innerWidth;}));
+ await page.screenshot({path:'build/android-island-360.png'});
+ await page.locator('#messages-open').click();assert.ok(await page.evaluate(()=>document.getElementById('library').getBoundingClientRect().bottom<=document.getElementById('shell-music').getBoundingClientRect().top+1));
+ await page.locator('.sf-music-open').click();await page.locator('#shell-music-player').waitFor();await page.screenshot({path:'build/android-player-360.png'});
+ await page.evaluate(()=>window.__back());await page.locator('#shell-music-player').waitFor({state:'hidden'});assert.ok(await page.evaluate(()=>document.body.classList.contains('library-open')));
  // A film waits for the PIN; Back takes the pad away, and the film with it.
  for(const one of all)one.lock();
  await page.locator('#media-open').click();
