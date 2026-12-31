@@ -92,7 +92,7 @@ it holds no data of its own: the session and everything else live on the e-serve
 - **Verified first:** the `SHA256SUMS` line, the same package, a higher version code, and the
   installed app's own signing certificate.
 - **Installed when left:** the install runs after the app is left, not while it is open, because an
-  install ends the app. The next open starts the new version, and Auto Join reconnects.
+  install ends the app. The next open starts the new version, and the server chosen under On Startup reconnects.
 - **Never cut short:** a file being chosen or saved, or a sign-in out in the browser.
 - **The first time:** Android asks once to allow installs from e-app. It may also ask the person to
   confirm the first update, if e-app was installed from a browser. That confirmation appears the

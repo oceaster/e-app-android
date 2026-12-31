@@ -112,15 +112,16 @@ try{
  assert.equal(await page.locator('.server-delete').first().isDisabled(),true);
  await page.evaluate(()=>{window.unstable=false;return window.eServerSetup.refresh();});
  assert.equal(await page.locator('#instance-create').isEnabled(),true);assert.equal(await page.locator('.server-delete').first().isEnabled(),true);
- // Auto Join: choosing it never connects; only a fresh launch that signed itself in does.
- const auto=page.locator('#server-list .server-row:not(.twin)').first().locator('.server-auto-join');
- assert.equal(await auto.textContent(),'Auto Join');await auto.click();
- const off=page.locator('.server-row:not(.twin) .server-auto-join[data-on=true]');await off.waitFor();
- assert.equal(await off.textContent(),'Disable');assert.equal(await off.locator('svg').count(),1);
- const box=await off.boundingBox(),row=await page.locator('#server-list .server-actions').first().boundingBox();
- assert.ok(box.x>=row.x&&box.x+box.width<=row.x+row.width&&box.y>=row.y&&box.y+box.height<=row.y+row.height,'auto join sits within the actions');
- assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'the actions wrap rather than scroll');
- await page.screenshot({path:'build/android-autojoin-360.png',fullPage:true});
+ // On Startup: choosing a server never connects; only a fresh launch that signed itself in does.
+ const startup=page.locator('#startup');assert.equal(await startup.inputValue(),'');
+ await startup.selectOption({index:1});
+ // Waits until the saved choice is drawn again, as after a launch.
+ const off={waitFor:()=>page.waitForFunction(()=>{const s=document.querySelector('#startup');return s?.checkVisibility()&&s.value!=='';}),
+  isVisible:()=>page.evaluate(()=>{const s=document.querySelector('#startup');return !!s?.checkVisibility()&&s.value!=='';})};
+ await off.waitFor();assert.equal(await page.locator('.server-auto-join').count(),0);
+ const box=await startup.boundingBox();assert.ok(box.x>=0&&box.x+box.width<=360,'it fits a phone');
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'the row wraps rather than scrolls');
+ await page.screenshot({path:'build/android-startup-360.png',fullPage:true});
  const connected=()=>page.evaluate(()=>sessionStorage.connected||'');
  const relaunch=async fresh=>{await page.evaluate(f=>{sessionStorage.signedIn='yes';sessionStorage.connected='';sessionStorage.fresh=f;},fresh);await page.reload();await off.waitFor();};
  assert.equal(await connected(),'');
@@ -149,7 +150,7 @@ try{
  assert.equal(await page.locator('#account-root').isVisible(),false);
  for(let i=0;i<200&&!await off.isVisible();i++){assert.equal(await page.locator('#account-root').isVisible(),false,'no sign-in form while restoring');await page.waitForTimeout(50);}
  await off.waitFor();
- await off.click();await page.waitForFunction(()=>!document.querySelector('.server-row:not(.twin) .server-auto-join[data-on=true]'));
+ await startup.selectOption('');await page.waitForFunction(()=>localStorage.getItem('auto-join')==='{}');
  assert.equal(await page.evaluate(()=>localStorage.getItem('auto-join')),'{}');
  assert.deepEqual(errors,[]);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.screenshot({path:'build/android-servers-360.png',fullPage:true});
  // GOOGLE PLAY'S EDITION: nothing to buy, change or pay for, for an owner as for a member, and no link to where one could.
