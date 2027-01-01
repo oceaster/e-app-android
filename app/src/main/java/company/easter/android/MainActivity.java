@@ -55,6 +55,7 @@ public final class MainActivity extends Activity {
  void retrySoon(){
   clock.removeCallbacks(retryError);
   clock.postDelayed(retryError,1500);
+  if(remote!=null&&!served.isEmpty()){clock.removeCallbacks(watchRoad);clock.postDelayed(watchRoad,2500);}
  }
  final Runnable retryError=()->{if(showingError&&remote!=null&&!failedUrl.isEmpty())remote.loadUrl(failedUrl,Collections.singletonMap("X-Easter-Desktop","e-server/1"));};
  // HEALTH AND DIAGNOSTICS (android-controller.mjs sends it): the last crash of this app, written by
@@ -254,11 +255,56 @@ public final class MainActivity extends Activity {
   opening=box;addContentView(box,new FrameLayout.LayoutParams(-1,-1));
  }
  void hideOpening(){if(opening!=null){((ViewGroup)opening.getParent()).removeView(opening);opening=null;}}
- void connect(String address)throws Exception{String checked=server(address);getSharedPreferences("push",0).edit().putBoolean("seen:"+checked,true).apply();if(token.isEmpty())throw new Exception("Sign in before choosing an e-server.");runOnUiThread(()->{home();origin=checked;setup.setVisibility(View.GONE);remote=web();CookieManager.getInstance().setAcceptThirdPartyCookies(remote,false);root.addView(remote,new LinearLayout.LayoutParams(-1,0,1));showOpening();
+ void connect(String address)throws Exception{String checked=server(address);getSharedPreferences("push",0).edit().putBoolean("seen:"+checked,true).apply();if(token.isEmpty())throw new Exception("Sign in before choosing an e-server.");
+  runOnUiThread(()->{home();served=checked;setup.setVisibility(View.GONE);showOpening();
+   final int turn=opened;final String there=Road.of(this,checked);
+   if(there.isEmpty()){open(checked,checked,"");return;}
+   network.execute(()->{final String road=Road.answers(there,Road.FIRST_MS)?there:checked;runOnUiThread(()->{if(turn==opened)open(checked,road,"");});});
+  });
+ }
+ // THE ROAD TO THE OPEN SERVER (Road): `served` is its public address, which is what it is called; `origin` is the one in use.
+ volatile String served="";int opened=0,lostRoad=0;long touched=SystemClock.elapsedRealtime();volatile boolean looking=false;
+ final Runnable watchRoad=new Runnable(){@Override public void run(){clock.removeCallbacks(this);clock.postDelayed(this,Road.EVERY_MS);lookAtRoad();}};
+ /** The address the same server also has, or "". */
+ String otherRoad(){String home=served;return home.isEmpty()?"":origin.equals(home)?Road.of(this,home):home;}
+ void lookAtRoad(){
+  final String home=served,road=origin,there=Road.of(this,home);final int turn=opened;
+  if(looking||remote==null||home.isEmpty()||road.isEmpty()||asleep||showingError||road.equals(home)&&there.isEmpty())return;
+  looking=true;
+  network.execute(()->{
+   final boolean away=!road.equals(home),up=Road.answers(away?road:there,4000);
+   final boolean back=away&&!up&&Road.answers(home,8000);
+   runOnUiThread(()->{
+    looking=false;
+    if(turn!=opened||remote==null)return;
+    // Once may be a passing hitch. Towards the tailnet it waits until nobody is using the page.
+    if(away){lostRoad=up?0:lostRoad+1;if(back&&lostRoad>1)leaveFor(home,false);}
+    else if(up)leaveFor(there,true);
+   });
+  });
+ }
+ boolean quiet(){return !resumed||SystemClock.elapsedRealtime()-touched>Road.QUIET_MS;}
+ void leaveFor(String road,boolean wait){
+  final WebView view=remote;
+  if(Updater.pageCall||fullscreen!=null||files!=null||media!=null||wait&&!quiet())return;
+  view.evaluateJavascript(Road.LOSES,answer->{
+   if(remote!=view||Updater.pageCall||wait&&!quiet()||answer==null||!answer.startsWith("\"free:"))return;
+   take(road,answer.substring(6,answer.length()-1));
+  });
+ }
+ /** The open server goes on over its other address: the same session, so no PIN, and the same place in it. */
+ void take(String road,String route){
+  String home=served,held=pinSession(origin);
+  if(home.isEmpty()||road.equals(origin))return;
+  if(!held.isEmpty()&&pinSession(road).isEmpty())CookieManager.getInstance().setCookie(road,"sec_session="+held+"; Path=/; Secure; HttpOnly; SameSite=Lax");
+  home();served=home;setup.setVisibility(View.GONE);showOpening();
+  open(home,road,held.isEmpty()?"":chromePath(road)+(route.matches("[a-z][a-z-]{0,40}")?"&route="+route:""));
+ }
+ void open(String home,String checked,String path){origin=checked;lostRoad=0;remote=web();CookieManager.getInstance().setAcceptThirdPartyCookies(remote,false);root.addView(remote,new LinearLayout.LayoutParams(-1,0,1));
   remote.setOverScrollMode(View.OVER_SCROLL_NEVER);
   remote.setDownloadListener((url,agent,disposition,mime,length)->{if(!sameOrigin(url,origin)){external(url);return;}downloadUrl=url;Updater.choosingFile=true;Intent choose=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime==null?"application/octet-stream":mime).putExtra(Intent.EXTRA_TITLE,URLUtil.guessFileName(url,disposition,mime));startActivityForResult(choose,43);});
   remote.setWebViewClient(new WebViewClient(){
-   String attemptedPin="";
+   String attemptedPin=path.isEmpty()?"":pinSession(checked);
    boolean inChrome=false, binding=false;
    @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest r){return intercept(r,checked);}
    @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){
@@ -278,7 +324,7 @@ public final class MainActivity extends Activity {
    @Override public void onPageFinished(WebView view,String url){
     if(view==remote)hideOpening();
     // A new page holds no call: a call it had ended with the old page (call.js says so again if not).
-    if(view==remote){Updater.pageCall=false;listening=false;loaded=checked;}
+    if(view==remote){Updater.pageCall=false;listening=false;loaded=home;}
     if(view==remote&&asleep)asleepScreen(waking?"waking":"asleep");
     if(view!=remote||!url.equals(view.getUrl())||!sameOrigin(url,checked))return;
     String path=Uri.parse(url).getPath();
@@ -286,7 +332,7 @@ public final class MainActivity extends Activity {
     if(publicAccount!=null)view.evaluateJavascript("window.__eappAccount="+publicAccount+";window.dispatchEvent(new CustomEvent('e-app:account',{detail:window.__eappAccount}));",null);
     if("/desktop/chrome/".equals(path)){
      if(!inChrome)view.clearHistory();
-     if(!inChrome)setup.evaluateJavascript("window.__serverOpen&&window.__serverOpen("+JSONObject.quote(checked)+")",null);
+     if(!inChrome)setup.evaluateJavascript("window.__serverOpen&&window.__serverOpen("+JSONObject.quote(home)+")",null);
      inChrome=true;
      return;
     }
@@ -306,7 +352,7 @@ public final class MainActivity extends Activity {
     }
    }
    @Override public void onReceivedError(WebView w,WebResourceRequest r,WebResourceError e){if(w==remote&&r.isForMainFrame())Toast.makeText(MainActivity.this,"The e-server could not be reached. Check your connection or VPN.",Toast.LENGTH_LONG).show();}
-  });remote.loadUrl(checked,Collections.singletonMap("X-Easter-Desktop","e-server/1"));});}
+  });remote.loadUrl(checked+path,Collections.singletonMap("X-Easter-Desktop","e-server/1"));clock.removeCallbacks(watchRoad);clock.postDelayed(watchRoad,Road.EVERY_MS);}
  static String pinSession(String address){
   String cookies=CookieManager.getInstance().getCookie(address);
   if(cookies!=null)for(String pair:cookies.split(";")){
@@ -356,7 +402,7 @@ public final class MainActivity extends Activity {
     }else if(status<400&&asleep){answers++;if(!waking||(answers>1&&SystemClock.elapsedRealtime()-wakingSince>8000))awake(address,true);}}
    // A server that is restarting: its address answers, with no page to show.
    if(request.isForMainFrame()&&status>=502&&status<=504&&c.getContentLengthLong()==0){c.disconnect();throw new IOException("restarting");}
-   if(request.isForMainFrame())showingError=false;Map<String,String> headers=new HashMap<>();for(Map.Entry<String,List<String>> h:c.getHeaderFields().entrySet()){if(h.getKey()==null)continue;if(h.getKey().equalsIgnoreCase("Set-Cookie")){for(String cookie:h.getValue())CookieManager.getInstance().setCookie(url,cookie);}else if(!h.getKey().equalsIgnoreCase("Content-Length")&&!h.getKey().equalsIgnoreCase("Content-Encoding"))headers.put(h.getKey(),String.join(", ",h.getValue()));}
+   if(request.isForMainFrame())showingError=false;Map<String,String> headers=new HashMap<>();for(Map.Entry<String,List<String>> h:c.getHeaderFields().entrySet()){if(h.getKey()==null)continue;if(h.getKey().equalsIgnoreCase("Set-Cookie")){for(String cookie:h.getValue()){CookieManager.getInstance().setCookie(url,cookie);if(address.equals(origin)&&sameOrigin(url,address))Road.share(otherRoad(),cookie);}}else if(!h.getKey().equalsIgnoreCase("Content-Length")&&!h.getKey().equalsIgnoreCase("Content-Encoding"))headers.put(h.getKey(),String.join(", ",h.getValue()));}
    if(status>=300&&status<400){String next=new URI(url).resolve(c.getHeaderField("Location")).toString();c.disconnect();if(request.isForMainFrame()?!sameOrigin(next,address):!remoteOrigin(httpsOrigin(next),address))return empty();String html="<meta http-equiv=\"refresh\" content=\"0;url="+android.text.TextUtils.htmlEncode(next)+"\">";return new WebResourceResponse("text/html","UTF-8",new ByteArrayInputStream(html.getBytes("UTF-8")));}
    String type=c.getContentType();if(type==null)type="application/octet-stream";type=type.split(";")[0];
    InputStream in=status>=400?c.getErrorStream():c.getInputStream();if(in==null)in=new ByteArrayInputStream(new byte[0]);
@@ -370,6 +416,7 @@ public final class MainActivity extends Activity {
    return new WebResourceResponse(type,"UTF-8",status,"Response",headers,in);
   }catch(Exception e){
    // The page itself could not be fetched: show what went wrong, not a line of grey text.
+   if(request.isForMainFrame()&&address.equals(origin)&&!address.equals(served)){runOnUiThread(()->{if(address.equals(origin))take(served,"");});return empty();}
    if(request.isForMainFrame()){failedUrl=url;showingError=true;WebResourceResponse page=ConnectionError.page(this,e,address);if(page!=null)return page;}
    return new WebResourceResponse("text/plain","UTF-8",502,"Unavailable",Collections.emptyMap(),new ByteArrayInputStream("The e-server could not be reached.".getBytes()));
   }
@@ -403,11 +450,11 @@ public final class MainActivity extends Activity {
  void wakeOpenPage(){
   if(waking||remote==null||origin.isEmpty())return;
   waking=true;wakingSince=SystemClock.elapsedRealtime();answers=0;asleepScreen("waking");
-  setup.evaluateJavascript("window.eServerSetup.wakeOpenPage("+JSONObject.quote(origin)+").catch(()=>{});0",null);
+  setup.evaluateJavascript("window.eServerSetup.wakeOpenPage("+JSONObject.quote(served)+").catch(()=>{});0",null);
  }
  /** The wake is over, or somebody else woke it. The page they left is shown again. */
  void awake(String address,boolean ready){runOnUiThread(()->{
-  if(remote==null||!address.equals(origin)||!asleep)return;
+  if(remote==null||!address.equals(origin)&&!address.equals(served)||!asleep)return;
   waking=false;
   if(!ready){asleepScreen("failed");return;}
   asleep=false;asleepScreen("");
@@ -416,7 +463,7 @@ public final class MainActivity extends Activity {
  });}
  @Override public void onUserInteraction(){
   super.onUserInteraction();
-  long now=SystemClock.elapsedRealtime();
+  long now=SystemClock.elapsedRealtime();touched=now;
   if(remote!=null&&now-lastActivitySignal>=1000){
    lastActivitySignal=now;
    remote.evaluateJavascript("window.dispatchEvent(new Event('easter:session-activity'))",null);
@@ -444,11 +491,12 @@ public final class MainActivity extends Activity {
    @Override public void onError(Exception error){socketEvent(owner,requester,id,"error",JSONObject.NULL);}
   };socket.setConnectionLostTimeout(30);sockets.put(key,socket);socket.connect();
  }
- void home(){asleep=waking=lostPage=false;loaded="";hideOpening();leaveFullscreen();media=null;for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null){root.removeView(remote);remote.destroy();remote=null;}origin="";setup.setVisibility(View.VISIBLE);setup.evaluateJavascript("window.__serverOpen&&window.__serverOpen('')",null);}
+ void home(){opened++;served="";clock.removeCallbacks(watchRoad);asleep=waking=lostPage=false;loaded="";hideOpening();leaveFullscreen();media=null;for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null){root.removeView(remote);remote.destroy();remote=null;}origin="";setup.setVisibility(View.VISIBLE);setup.evaluateJavascript("window.__serverOpen&&window.__serverOpen('')",null);}
  @Override public void onBackPressed(){
   if(updates.shown())return;
   if(fullscreen!=null){leaveFullscreen();return;}
   WebView view=remote;
+  if(view==null&&!served.isEmpty()){home();return;}
   if(view==null){setup.evaluateJavascript("window.__back?window.__back():window.eServerSetup.view('servers')",null);return;}
   String url=view.getUrl();
   if(url!=null&&sameOrigin(url,origin)&&"/desktop/chrome/".equals(Uri.parse(url).getPath())){
@@ -478,7 +526,7 @@ public final class MainActivity extends Activity {
  static volatile boolean listening=false;
  @Override protected void onPause(){super.onPause();resumed=false;if(remote!=null)remote.onPause();}
  @Override protected void onResume(){super.onResume();resumed=true;if(remote!=null){remote.onResume();remote.evaluateJavascript("window.dispatchEvent(new Event('easter:session-check'))",null);}}
- @Override protected void onDestroy(){clock.removeCallbacks(retryError);try{getSystemService(ConnectivityManager.class).unregisterNetworkCallback(retryOnNetwork);}catch(Exception ignored){}updates.end();microsoft.cancel();network.shutdownNow();library.end();for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null)remote.destroy();setup.destroy();super.onDestroy();}
+ @Override protected void onDestroy(){clock.removeCallbacks(retryError);clock.removeCallbacks(watchRoad);try{getSystemService(ConnectivityManager.class).unregisterNetworkCallback(retryOnNetwork);}catch(Exception ignored){}updates.end();microsoft.cancel();network.shutdownNow();library.end();for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null)remote.destroy();setup.destroy();super.onDestroy();}
  @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);handle(i);}
  // A woken call (Push): open the server it rings on, but only one this phone has opened before.
  void answer(Intent i){
@@ -491,7 +539,7 @@ public final class MainActivity extends Activity {
   try{String checked=server(call);
    if(!getSharedPreferences("push",0).getBoolean("seen:"+checked,false)){Toast.makeText(this,"A call came from a server this phone has not opened.",Toast.LENGTH_LONG).show();return;}
    if(Build.VERSION.SDK_INT>=27){setShowWhenLocked(true);setTurnScreenOn(true);}
-   if(checked.equals(origin)&&remote!=null)return;
+   if(checked.equals(served))return;
    connect(checked);
   }catch(Exception e){Toast.makeText(this,e.getMessage()==null?"The call could not be opened.":e.getMessage(),Toast.LENGTH_LONG).show();}
  }
@@ -535,7 +583,7 @@ public final class MainActivity extends Activity {
   if(handoff){c.setRequestProperty("Origin",origin);c.setRequestProperty("X-Easter-Desktop","e-server/1");c.setRequestProperty("X-Easter-Desktop-Request","1");String cookies=CookieManager.getInstance().getCookie(origin);if(cookies!=null)c.setRequestProperty("Cookie",cookies);}
   if(!body.isEmpty()){c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");try(OutputStream o=c.getOutputStream()){o.write(body.getBytes("UTF-8"));}}
   try{int status=c.getResponseCode();InputStream stream=status>=400?c.getErrorStream():c.getInputStream();ByteArrayOutputStream bytes=new ByteArrayOutputStream();if(stream!=null)try(InputStream in=stream){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(bytes.size()+n>2097152)throw new IOException();bytes.write(b,0,n);}}
-   String raw=bytes.toString("UTF-8");if(handoff){for(Map.Entry<String,List<String>> h:c.getHeaderFields().entrySet())if("Set-Cookie".equalsIgnoreCase(h.getKey()))for(String cookie:h.getValue())CookieManager.getInstance().setCookie(origin,cookie);CookieManager.getInstance().flush();}
+   String raw=bytes.toString("UTF-8");if(handoff){for(Map.Entry<String,List<String>> h:c.getHeaderFields().entrySet())if("Set-Cookie".equalsIgnoreCase(h.getKey()))for(String cookie:h.getValue()){CookieManager.getInstance().setCookie(origin,cookie);Road.share(otherRoad(),cookie);}CookieManager.getInstance().flush();}
    if(status>=200&&status<300&&!raw.isEmpty()){try{JSONObject doc=new JSONObject(raw);if(doc.optJSONObject("session")!=null&&doc.getJSONObject("session").has("token")){synchronized(MainActivity.this){if(generation!=authGeneration)throw new IOException("Sign-in cancelled.");Updater.signingInUntil=0;saved=doc;token=doc.getJSONObject("session").getString("token");persist();Push.keep(MainActivity.this,API,token);raw=sanitized(doc).toString();}}}catch(JSONException ignored){}}
    return new JSONObject().put("status",status).put("body",raw);
   }finally{c.disconnect();}
@@ -552,10 +600,11 @@ public final class MainActivity extends Activity {
    case "publicAccount":publicAccount=p.optJSONObject("account");value=true;break;
    case "microsoft":Updater.signingInUntil=System.currentTimeMillis()+600000;try{value=microsoft.signIn(MainActivity.this,generation);}finally{Updater.signingInUntil=0;}break;
    case "cancelMicrosoft":microsoft.cancel();value=true;break;
-   case "clear":synchronized(MainActivity.this){String previous=token;authGeneration++;token="";saved=null;persist();Push.forget(MainActivity.this,API,previous);revoke(previous);library.wipe();}runOnUiThread(()->{home();CookieManager.getInstance().removeAllCookies(null);CookieManager.getInstance().flush();});value=true;break;
+   case "clear":synchronized(MainActivity.this){String previous=token;authGeneration++;token="";saved=null;persist();Push.forget(MainActivity.this,API,previous);revoke(previous);library.wipe();Road.keep(MainActivity.this,new JSONObject());}runOnUiThread(()->{home();CookieManager.getInstance().removeAllCookies(null);CookieManager.getInstance().flush();});value=true;break;
    case "cancelAccount":Updater.signingInUntil=0;synchronized(MainActivity.this){authGeneration++;}microsoft.cancel();value=true;break;
    case "probe":{String address=server(p.getString("origin"));HttpURLConnection c=(HttpURLConnection)new URL(address+"/healthz").openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(8000);c.setReadTimeout(8000);c.setRequestProperty("X-Easter-Desktop","e-server/1");try{boolean ok=false;if(c.getResponseCode()==200)try(InputStream in=c.getInputStream()){byte[] b=new byte[64];int length=in.read(b);ok=length>0&&new String(b,0,length,"UTF-8").trim().toLowerCase(Locale.ROOT).startsWith("ok");}value=new JSONObject().put("ok",ok);}finally{c.disconnect();}break;}
    case "awake":awake(server(p.getString("origin")),p.optBoolean("ready"));value=true;break;
+   case "roads":Road.keep(MainActivity.this,p.getJSONObject("rows"));value=true;break;
    case "connect":connect(p.getString("origin"));value=true;break;
    case "external":String url=p.getString("url");Updater.signingInUntil=System.currentTimeMillis()+600000;runOnUiThread(()->external(url));value=true;break;
    default:throw new Exception("This operation is unavailable.");

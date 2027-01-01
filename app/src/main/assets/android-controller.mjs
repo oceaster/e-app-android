@@ -50,7 +50,14 @@ const library=createLibrary({who:()=>String(account?.key()??''),wake:origin=>wak
  for(const row of state.servers.rows||[])if(!found.has(row.origin))found.set(row.origin,{origin:row.origin,name:row.label});
  return [...found.values()];}});
 export const visiting=origin=>library.visiting(origin).catch(()=>{});
-const publish=()=>{Object.assign(state,account.view());state.autoJoin=account.authorized()?autoJoins()[account.key()]||'':'';if(joining||starting)state.accountBusy=true;void nativeCall('publicAccount',{account:state.account}).catch(()=>{});notify({...state});return {...state};};
+// Every server's address on its Tailscale network, for MainActivity, which picks the road (Road.java).
+let roads='';
+function keepRoads(){
+ const rows=JSON.stringify(Object.fromEntries((state.instances.rows||[]).filter(row=>row.origin&&row.tailnet).map(row=>[row.origin,row.tailnet])));
+ if(rows===roads||!account.authorized()||!['ready','empty'].includes(state.instances.state))return;
+ roads=rows;void nativeCall('roads',{rows:JSON.parse(rows)}).catch(()=>{roads='';});
+}
+const publish=()=>{keepRoads();Object.assign(state,account.view());state.autoJoin=account.authorized()?autoJoins()[account.key()]||'':'';if(joining||starting)state.accountBusy=true;void nativeCall('publicAccount',{account:state.account}).catch(()=>{});notify({...state});return {...state};};
 const credential=()=>account.credential();
 // HEALTH AND DIAGNOSTICS (e-cloud api/diagnostics.py): this app's crashes (MainActivity keeps the
 // last one) and this page's uncaught errors, kept on the phone until the person is signed in and
@@ -204,7 +211,7 @@ export async function call(name,...args){
  case 'providers':return client.providers();case 'checkUsername':return client.usernameAvailable(args[0]);
  case 'setAutoJoin':return setAutoJoin(args[0]);
  case 'cancelAccount':joining=starting=false;account.cancel();await nativeCall('cancelAccount');return publish();
- case 'signOut':library.wipe();instances.forget();if(account.authorized())keepList(String(account.key()),null);await account.signOut();state.servers={state:'idle',rows:[]};state.instances=NO_LIST;return publish();
+ case 'signOut':roads='';library.wipe();instances.forget();if(account.authorized())keepList(String(account.key()),null);await account.signOut();state.servers={state:'idle',rows:[]};state.instances=NO_LIST;return publish();
  case 'view':state.view=args[0];if(state.view==='create')await plans();return publish();
  case 'refresh':case 'instances':case 'retry':return refresh();case 'plans':return plans();
  case 'applyUpdate':await nativeCall('applyUpdate');return publish();
