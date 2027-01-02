@@ -103,7 +103,7 @@ try{
  await shelf.locator('#libraries [data-library=music]').click();
  // Music plays, says so to the phone, and a server's own page quiets it.
  await media.getByText('Open Door').first().click();
- await media.locator('audio').first().evaluate(async one=>{for(let i=0;i<80&&!(one.currentTime>0);i++)await new Promise(done=>setTimeout(done,100));if(!(one.currentTime>0))throw Error('not playing');});
+ await media.locator('audio').first().evaluate(async one=>{for(let i=0;i<80&&!(one.currentTime>0);i++)await new Promise(done=>setTimeout(done,100));if(!(one.currentTime>0))throw Error('not playing');});await page.screenshot({path:'build/android-music-bar-360.png'});
  assert.ok(calls.includes('libraryPlaying'));
  // Messages: one person, two servers; a file goes in parts. Back closes the chat, then leaves.
  await page.locator('#messages-open').click();
