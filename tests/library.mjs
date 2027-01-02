@@ -16,7 +16,8 @@ const files=createServer(async(req,res)=>{try{
 }catch{res.statusCode=404;res.end();}});
 await new Promise(done=>files.listen(0,'127.0.0.1',done));
 // ── the native half, stood in for ──
-const cookies=new Map(),kept=new Map(),uploads=new Map(),calls=[];let slots=[];
+const cookies=new Map(),kept=new Map(),uploads=new Map(),calls=[];let slots=[],hold=true;
+const film=Buffer.from(Array.from({length:250000},(_,at)=>at*7%256)),fetched=new Map(),dropped=[];
 const account={id:1,username:'tester',displayName:'Tester',passwordRequired:false,providers:[]};
 async function ask(server,path,{method='GET',body,headers={}}={}){
  for(let hop=0;;hop++){
@@ -47,13 +48,20 @@ async function native(op,p){
   const answer=await ask(real(p.server),p.path,{method:p.method,body:p.upload?uploads.get(p.upload):p.body,headers:{...(p.type?{'content-type':p.type}:{}),...(p.company?{authorization:'Bearer '+TOKEN}:{})}});
   return {status:answer.status,body:await answer.text()};
  }
+ // What Fetches.java does: the file, its state, and one part of it to a server.
+ if(op==='libraryFetchJobs'){if(p.text){kept.set('jobs',p.text);return true;}return kept.get('jobs')||null;}
+ if(op==='libraryFetchStart'){fetched.set(p.id,{state:'running',bytes:150000,total:film.length,name:'The Long/ Way.mp4',type:'video/mp4',size:150000});return true;}
+ if(op==='libraryFetchState'){const one=fetched.get(p.id);if(!hold&&one.state==='running')Object.assign(one,{state:'done',bytes:film.length,size:film.length});return one;}
+ if(op==='libraryFetchStop'||op==='libraryFetchDrop'){dropped.push(op+p.id);return true;}
+ if(op==='libraryFetchKeep'){dropped.push('kept '+p.name);return true;}
+ if(op==='libraryFetchSend'){const answer=await ask(real(p.server),p.path,{method:'PUT',body:film.subarray(p.from,p.from+p.size),headers:{'content-type':'application/octet-stream'}});return {status:answer.status,body:await answer.text()};}
  if(op==='connect')return true;
  return null;
 }
 const real=origin=>origin.replace(/^https:\/\/s(\d+)\.example$/,'http://127.0.0.1:$1');
 const browser=await chromium.launch({headless:true,args:['--no-sandbox','--autoplay-policy=no-user-gesture-required','--mute-audio']});
 try{
- const page=await browser.newPage({viewport:{width:360,height:740}}),errors=[];page.on('pageerror',error=>errors.push(error.message));
+ const page=await browser.newPage({viewport:{width:360,height:740},userAgent:'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36'}),errors=[];page.on('pageerror',error=>errors.push(error.message));
  await page.exposeFunction('nativeHalf',async(key,op,payload)=>{assert.equal(key,'only-this-page',op);try{return {value:await native(op,JSON.parse(payload)),error:null};}catch(error){return {value:null,error:String(error.message)};}});
  await page.addInitScript(()=>{if(top===window)window.AndroidHost={call(key,id,op,payload){void window.nativeHalf(key,op,payload).then(answer=>window.__nativeReply(id,answer));}};});
  await page.route('https://library.easter.local/**',async route=>{
@@ -78,6 +86,21 @@ try{
  for(const title of ['Paper Boats','Harbour Lights','Open Door'])await media.getByText(title).first().waitFor();
  assert.equal(await media.getByText('Secret holiday').count(),0);
  await page.screenshot({path:'build/android-media-360.png'});
+ // Downloads: this phone fetches a link and the chosen server gets the file, whole. Video links are a server's work.
+ await shelf.locator('#libraries [data-library=downloads]').click();
+ const link=media.locator('#downloads-link'),row=name=>media.locator('#downloads .dl',{hasText:name}),go=media.getByRole('button',{name:'Download',exact:true});
+ await media.locator('#library-with').selectOption({label:'This phone'});await media.locator('#library-to').selectOption({label:'Home'});
+ await link.fill('https://files.example/film');await go.click();await row('The Long Way').getByText('Downloading, on this phone, for Home').waitFor();
+ await page.screenshot({path:'build/android-downloads-360.png'});
+ assert.equal(await media.locator('html').evaluate(one=>one.scrollWidth>innerWidth),false,'it fits a narrow phone');
+ assert.equal(await shelf.locator('html').evaluate(one=>one.scrollWidth>innerWidth),false,'and so does what is above it');
+ await row('The Long Way').getByRole('button',{name:/^Pause/}).click();await row('The Long Way').getByText('Paused, on this phone').waitFor();assert.ok(dropped.some(one=>one.startsWith('libraryFetchStop')));
+ hold=false;await row('The Long Way').getByRole('button',{name:/^Continue/}).click();await row('The Long Way').getByText('In TV & Movies, ready to play').waitFor({timeout:15000});
+ const [there]=home.uploads;assert.ok(Buffer.concat([1,2,3].map(number=>there.bytes[number])).equals(film));assert.match(there.path,/^movies\/[\da-f-]+\/The Long Way\.mp4$/);
+ await media.locator('#library-to').selectOption({label:'Nowhere, keep it on this phone'});
+ await link.fill('https://files.example/film');await go.click();await media.getByText('Saved in Downloads on this phone').waitFor({timeout:15000});assert.ok(dropped.includes('kept The Long Way.mp4'));
+ for(const [url,why] of [['https://youtu.be/abc','A server downloads video links'],['http://files.example/a.mp4','Only secure links'],['magnet:?xt=urn:btih:aa','A server downloads torrents']]){await link.fill(url);await go.click();await media.locator('#downloads-error',{hasText:why}).waitFor();}
+ await shelf.locator('#libraries [data-library=music]').click();
  // Music plays, says so to the phone, and a server's own page quiets it.
  await media.getByText('Open Door').first().click();
  await media.locator('audio').first().evaluate(async one=>{for(let i=0;i<80&&!(one.currentTime>0);i++)await new Promise(done=>setTimeout(done,100));if(!(one.currentTime>0))throw Error('not playing');});

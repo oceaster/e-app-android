@@ -51,7 +51,7 @@ final class Updater {
  static volatile boolean pageCall=false;
  /** A film or a song of the app's own Media is playing. */
  static volatile boolean libraryPlaying=false;
- static boolean liveWork(){return choosingFile||System.currentTimeMillis()<signingInUntil||pageCall||libraryPlaying||Calls.busy();}
+ static boolean liveWork(){return choosingFile||System.currentTimeMillis()<signingInUntil||pageCall||libraryPlaying||Fetches.busy()||Calls.busy();}
  /** Android wants the person to confirm this install (the first update, which e-app did not
   *  install itself). Kept across restarts: the next time e-app is in front it installs at once,
   *  so Android's confirmation appears while the person is there to answer it. */

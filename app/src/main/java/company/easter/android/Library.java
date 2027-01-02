@@ -38,9 +38,11 @@ final class Library {
  volatile List<String> servers=Collections.emptyList();
  /** Counts sign-outs: work that began before one keeps nothing after it. */
  volatile int turn=0;
- Library(MainActivity app){this.app=app;}
+ final Fetches fetches;
+ Library(MainActivity app){this.app=app;fetches=new Fetches(this);}
 
  Object call(String operation,JSONObject p)throws Exception{
+  if(operation.startsWith("libraryFetch"))return fetches.call(operation,p);
   switch(operation){
    case "libraryServers":{
     List<String> next=new ArrayList<>(servers);JSONArray list=p.getJSONArray("servers");Set<String> now=new HashSet<>();
@@ -63,8 +65,8 @@ final class Library {
   throw new Exception("This operation is unavailable.");
  }
  String known(String server)throws Exception{String one=MainActivity.server(server);if(!servers.contains(one))throw new Exception("This e-server is not on your account.");return one;}
- void end(){work.shutdownNow();pictures.shutdownNow();}
- void wipe(){turn++;servers=Collections.emptyList();Updater.libraryPlaying=false;remove(new File(app.getFilesDir(),"library"));File[] left=app.getCacheDir().listFiles();if(left!=null)for(File file:left)if(file.getName().startsWith("library-"))file.delete();app.getSharedPreferences("library",0).edit().clear().apply();}
+ void end(){fetches.end();fetches.work.shutdownNow();work.shutdownNow();pictures.shutdownNow();}
+ void wipe(){turn++;fetches.end();servers=Collections.emptyList();Updater.libraryPlaying=false;remove(new File(app.getFilesDir(),"library"));File[] left=app.getCacheDir().listFiles();if(left!=null)for(File file:left)if(file.getName().startsWith("library-"))file.delete();app.getSharedPreferences("library",0).edit().clear().apply();}
  static void remove(File file){File[] inside=file.listFiles();if(inside!=null)for(File one:inside)remove(one);file.delete();}
 
  // ── what is kept, under a key that only this phone's keystore opens ──
