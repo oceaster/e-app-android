@@ -109,6 +109,18 @@ public final class MainActivity extends Activity {
  }
  WebResourceResponse empty(){return new WebResourceResponse("text/plain","UTF-8",404,"Not Found",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
  WebView web(){WebView w=new WebView(this);w.setBackgroundColor(0xff111113);WebSettings s=w.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setMediaPlaybackRequiresUserGesture(false);s.setUserAgentString(s.getUserAgentString()+" EasterAndroid/0.1.0"+Edition.AGENT);
+  // A LONG PRESS IS THE PHONE'S RIGHT-CLICK (Owen, 2027-01-02). Chromium's own gesture - select a
+  // word, then Cut/Copy/Paste in a field, Copy on a paragraph - is kept by returning false for
+  // every hit type that is not a link or an image; LongPress says which those are and copies the
+  // address a desktop right-click would copy (LongPress.java).
+  w.setOnLongClickListener(view->{
+   WebView.HitTestResult hit=w.getHitTestResult();
+   if(hit==null)return false;
+   String label=LongPress.action(hit.getType());
+   if(label==null)return false;
+   LongPress.copy(MainActivity.this,label,hit.getExtra());
+   return true;
+  });
   w.setWebChromeClient(new WebChromeClient(){
    @Override public boolean onJsConfirm(WebView view,String url,String message,JsResult result){new AlertDialog.Builder(MainActivity.this).setMessage(message).setPositiveButton("Continue",(d,n)->result.confirm()).setNegativeButton("Cancel",(d,n)->result.cancel()).setOnCancelListener(d->result.cancel()).show();return true;}
    @Override public boolean onJsPrompt(WebView view,String url,String message,String defaultValue,JsPromptResult result){
