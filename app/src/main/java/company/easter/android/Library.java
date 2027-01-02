@@ -2,6 +2,7 @@ package company.easter.android;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.SystemClock;
 import android.util.Base64;
 import android.webkit.CookieManager;
 import android.webkit.WebResourceRequest;
@@ -66,7 +67,7 @@ final class Library {
  }
  String known(String server)throws Exception{String one=MainActivity.server(server);if(!servers.contains(one))throw new Exception("This e-server is not on your account.");return one;}
  void end(){fetches.end();fetches.work.shutdownNow();work.shutdownNow();pictures.shutdownNow();}
- void wipe(){turn++;fetches.end();servers=Collections.emptyList();Updater.libraryPlaying=false;remove(new File(app.getFilesDir(),"library"));File[] left=app.getCacheDir().listFiles();if(left!=null)for(File file:left)if(file.getName().startsWith("library-"))file.delete();app.getSharedPreferences("library",0).edit().clear().apply();}
+ void wipe(){turn++;without.clear();fetches.end();servers=Collections.emptyList();Updater.libraryPlaying=false;remove(new File(app.getFilesDir(),"library"));File[] left=app.getCacheDir().listFiles();if(left!=null)for(File file:left)if(file.getName().startsWith("library-"))file.delete();app.getSharedPreferences("library",0).edit().clear().apply();}
  static void remove(File file){File[] inside=file.listFiles();if(inside!=null)for(File one:inside)remove(one);file.delete();}
 
  // ── what is kept, under a key that only this phone's keystore opens ──
@@ -135,18 +136,29 @@ final class Library {
    }
   }finally{CookieManager.getInstance().flush();if(upload!=null)upload.delete();}
  }
+ /** Until when a server is not asked for pictures again, or for one picture: it was away, or has none. A page shows dozens at
+  *  once, and each waited for a server that does not answer. */
+ final Map<String,Long> without=new ConcurrentHashMap<>();
+ boolean askFor(String server,String where){
+  long now=SystemClock.elapsedRealtime();Long all=without.get(server),one=without.get(server+where);
+  return(all==null||now>all)&&(one==null||now>one);
+ }
  /** Kept once for every server: posters, covers and faces. */
  boolean fetchPicture(String server,String where,int mine){
   try{
    HttpURLConnection c=open(server,where,20000);
    try{
     String type=String.valueOf(c.getContentType()).split(";")[0];
-    if(c.getResponseCode()!=200||!type.startsWith("image/"))return false;
+    if(c.getResponseCode()!=200||!type.startsWith("image/")){
+     // Not found is about this picture; anything else (asleep, its PIN) about the server.
+     int status=c.getResponseCode();boolean one=status==200||status==404;
+     without.put(one?server+where:server,SystemClock.elapsedRealtime()+(one?600000:60000));return false;
+    }
     byte[] data=all(c.getInputStream(),12*1024*1024),head=(type+"\n").getBytes("UTF-8"),out=new byte[head.length+data.length];
     System.arraycopy(head,0,out,0,head.length);System.arraycopy(data,0,out,head.length,data.length);
-    keep(picture(where),out,mine);return true;
+    keep(picture(where),out,mine);without.remove(server);return true;
    }finally{c.disconnect();}
-  }catch(Exception e){return false;}
+  }catch(Exception e){without.put(server,SystemClock.elapsedRealtime()+60000);return false;}
  }
 
  // ── its pages, and what they play ──
@@ -157,7 +169,7 @@ final class Library {
    if(where.startsWith("/at/")){int end=where.indexOf('/',4);return play(Integer.parseInt(where.substring(4,end)),where.substring(end),url.getRawQuery(),request);}
    if(PICTURE.matcher(where).matches()){
     File file=picture(where);
-    for(String server:servers){if(file.exists())break;if(server!=null&&CookieManager.getInstance().getCookie(server)!=null)fetchPicture(server,where,turn);}
+    for(String server:servers){if(file.exists())break;if(server!=null&&askFor(server,where)&&CookieManager.getInstance().getCookie(server)!=null)fetchPicture(server,where,turn);}
     if(!file.exists())return app.empty();
     byte[] data=bytes(file);int at=0;while(data[at]!=10)at++;
     Map<String,String> headers=new HashMap<>();headers.put("X-Content-Type-Options","nosniff");headers.put("Cache-Control","private, max-age=3600");
