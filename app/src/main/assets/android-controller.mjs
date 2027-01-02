@@ -215,7 +215,7 @@ export async function call(name,...args){
  case 'view':state.view=args[0];if(state.view==='create')await plans();return publish();
  case 'refresh':case 'instances':case 'retry':return refresh();case 'plans':return plans();
  case 'applyUpdate':await nativeCall('applyUpdate');return publish();
- case 'connect':account.require();if(!await wakeServer(args[0]))return {ok:false,cancelled:true};window.eServerSetup.pauseLibrary();return nativeCall('connect',{origin:args[0]});
+ case 'connect':account.require();if(!await wakeServer(args[0]))return {ok:false,cancelled:true};window.eServerSetup.pauseLibrary();{const own=state.instances.rows.find(row=>row.origin===args[0]);if(own)void instances.opened(own.id);}return nativeCall('connect',{origin:args[0]});
  // The server behind the open page went to sleep and the person is back (MainActivity.asleepScreen).
  case 'wakeOpenPage':{let ready=false;try{
   if(!state.instances.rows.some(row=>row.origin===args[0]))await refresh();
