@@ -31,8 +31,11 @@ const anytime=new Set(['state','cancelAccount']);
 const invoke=(name,...args)=>loaded.then(()=>done||anytime.has(name)?controller.call(name,...args):started.then(()=>controller.call(name,...args)));
 // The app's own Media and Messages (android-library.mjs, Library.java).
 let shelf=null;
+// An e-server's island steers this app's player, and hands over what it played when it is left (MainActivity, THE PLAYER).
+let steer=null;const unsteered=[];
+window.__playerCommand=(control,at)=>{if(control==='open'||control==='share')void window.eServerSetup.view('media');if(steer)steer(control,at);else unsteered.push([control,at]);};
 window.__serverOpen=origin=>{void controller?.visiting(origin);};
 window.__back=()=>{if(shelf&&['media','messages'].includes(last.view))shelf.back();else void window.eServerSetup.view('servers');};
 window.eServerSetup={theme:'system',libraryPage:'https://library.easter.local/library/index.html',
- onLibrary(frame){shelf=frame;},libraryPlaying(on){void nativeCall('libraryPlaying',{on});},library:(name,...args)=>invoke('library',name,...args),pauseLibrary(){shelf?.pause();},onState(fn){listeners.add(fn);fn(last);return()=>listeners.delete(fn);}};
+ onLibrary(frame){shelf=frame;},libraryPlaying(on){void nativeCall('libraryPlaying',{on});},library:(name,...args)=>invoke('library',name,...args),libraryMusic(music){void nativeCall('playerMusic',{music}).catch(()=>{});},onLibraryCommand(run){steer=run;for(const [control,at] of unsteered.splice(0))run(control,at);},onState(fn){listeners.add(fn);fn(last);return()=>listeners.delete(fn);}};
 for(const name of ['state','connect','wakeOpenPage','backToServers','view','refresh','removeServer','instances','instanceRead','instanceZone','openBill','setAutoJoin','plans','checkUsername','accountRequest','undoDeleteInstance','deleteInstance','leaveInstance','invitation','retry','download','applyUpdate','login','provider','providers','finish','cancelAccount','signOut','themeRefresh'])window.eServerSetup[name]=(...args)=>invoke(name,...args);

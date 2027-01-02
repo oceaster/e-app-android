@@ -29,7 +29,9 @@
  if(window===top&&origin===serverOrigin){
   window.eServerClient={bindSession:()=>new Promise(()=>{}),signOut:async()=>({ok:call({action:'signOut'}),instance:'ended',global:'not_ended'})};
   window.eServerSetup={signOut:()=>call({action:'signOut'})};
-  window.eServerChrome={account:()=>call({action:'home'}),servers:()=>call({action:'home'})};
+  window.eServerChrome={account:()=>call({action:'home'}),servers:()=>call({action:'home'}),
+   // The app's own player goes on here, and what this server plays goes on in the app (chrome-host.js).
+   appMusic:run=>{window.__appMusic=run;call({action:'appMusicShown'});},appMusicCommand:(control,at)=>call({action:'appMusicCommand',control,at}),serverMusic:music=>call({action:'serverMusic',music})};
   window.eServerClient.backToServers=async()=>call({action:'home'});
   window.eServerClient.pinRecovery=async()=> (await fetch('/__eapp_pin_recovery',{cache:'no-store'})).text();
   window.eServerClient.pinProvider=url=>call({action:'pinProvider',url});

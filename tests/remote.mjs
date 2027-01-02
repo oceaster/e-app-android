@@ -64,6 +64,9 @@ try{
  });
  await page.waitForFunction(()=>window.finishFixturePermission);
  await page.evaluate(()=>{window.setFixtureHidden(true);window.setFixtureHidden(false);window.finishFixturePermission();});
+ // The app's player in this window, and this server's on its way to the app.
+ const player=await page.evaluate(()=>{window.prompts=[...window.prompts];let heard=null;eServerChrome.appMusic(music=>heard=music);window.__appMusic({title:'One'});eServerChrome.appMusicCommand('seek',12);eServerChrome.serverMusic({key:'a',position:3});return {heard,said:window.prompts.splice(-3)};});
+ assert.deepEqual(player,{heard:{title:'One'},said:[{action:'appMusicShown'},{action:'appMusicCommand',control:'seek',at:12},{action:'serverMusic',music:{key:'a',position:3}}]});
  const operations=await page.evaluate(()=>window.prompts.map(p=>p.action));
  assert.equal(operations.filter(p=>p==='socket-open').length,1,'permission activity must not restart the publisher');
  assert.equal(operations.includes('socket-close'),false);

@@ -16,7 +16,7 @@ const files=createServer(async(req,res)=>{try{
 }catch{res.statusCode=404;res.end();}});
 await new Promise(done=>files.listen(0,'127.0.0.1',done));
 // ── the native half, stood in for ──
-const cookies=new Map(),kept=new Map(),uploads=new Map(),calls=[];let slots=[],hold=true;
+const cookies=new Map(),kept=new Map(),uploads=new Map(),calls=[],music=[];let slots=[],hold=true;
 const film=Buffer.from(Array.from({length:250000},(_,at)=>at*7%256)),fetched=new Map(),dropped=[];
 const account={id:1,username:'tester',displayName:'Tester',passwordRequired:false,providers:[]};
 async function ask(server,path,{method='GET',body,headers={}}={}){
@@ -28,7 +28,7 @@ async function ask(server,path,{method='GET',body,headers={}}={}){
  }
 }
 async function native(op,p){
- calls.push(op);
+ calls.push(op);if(op==='playerMusic')music.push(p.music);
  if(op==='app')return {version:'9.8.7',update:false};
  if(op==='fetch'){
   const path=new URL(p.url).pathname;let body={},status=200;
@@ -105,6 +105,21 @@ try{
  await media.getByText('Open Door').first().click();
  await media.locator('audio').first().evaluate(async one=>{for(let i=0;i<80&&!(one.currentTime>0);i++)await new Promise(done=>setTimeout(done,100));if(!(one.currentTime>0))throw Error('not playing');});await page.screenshot({path:'build/android-music-bar-360.png'});
  assert.ok(calls.includes('libraryPlaying'));
+ // An e-server's island is told of it and steers it, and what that server played goes on here (MainActivity, THE PLAYER).
+ assert.ok(music.some(one=>one?.about?.title==='Open Door'&&!one.paused));
+ const playing=()=>media.locator('audio').first().evaluate(one=>({on:!one.paused,at:one.currentTime,src:decodeURIComponent(one.src)})).catch(()=>({}));
+ const soon=async(what,check)=>{for(let i=0;i<100;i++){if(check(await playing()))return;await new Promise(done=>setTimeout(done,100));}throw Error(what+': '+JSON.stringify(await playing()));};
+ await page.evaluate(()=>window.__playerCommand('pause'));await soon('paused',one=>one.on===false);
+ const boats=home.key('music/Harbour Lights.mp3');
+ await page.evaluate(music=>window.__playerCommand('take',music),{key:boats,kind:'music',queue:[boats],mixed:true,position:5,paused:false,server:home.origin.replace('http://127.0.0.1:','https://s')+'.example'});
+ await soon('handed over',one=>one.on&&one.src.includes('Harbour+Lights')&&one.at>=5);
+ await page.screenshot({path:'build/android-handed-over-360.png'});
+ // Behind an e-server's page nobody sees a PIN pad: a song that wants one is passed over.
+ home.lock();await page.evaluate(()=>window.__playerCommand('behind',true));
+ const met=await shelf.locator('body').evaluate(async()=>{const {server}=library.servers().find(one=>one.name==='Home');library.forget(server);const answer=await Promise.race([library.ensure(server,{timed:true}),new Promise(done=>setTimeout(()=>done('waiting'),3000))]);return [answer,document.getElementById('server-pin-ask')?.open===true];});
+ assert.notEqual(met[0],'waiting');assert.notEqual(met[0],'open');assert.equal(met[1],false);
+ await page.evaluate(()=>window.__playerCommand('behind',false));
+ await media.getByText('Open Door').first().click();await soon('the first again',one=>one.on&&one.src.includes('Open+Door'));
  // Messages: one person, two servers; a file goes in parts. Back closes the chat, then leaves.
  await page.locator('#messages-open').click();
  await letters.getByTestId('ui-people-open-person:2').click();await letters.getByText('Hello from Home').waitFor();await letters.getByText('Hello from Cloud').last().waitFor();

@@ -163,8 +163,15 @@ public final class MainActivity extends Activity {
       result.confirm(new JSONObject()
       .put("camera",checkSelfPermission(android.Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED)
       .put("microphone",checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED).toString());return true;}
+     if(action.equals("appMusicShown")){playerShownIn=view;tellPlayer();result.confirm("true");return true;}
+     if(action.equals("serverMusic")){serverMusic(p.optJSONObject("music"));result.confirm("true");return true;}
+     if(action.equals("appMusicCommand")){
+      String control=p.optString("control");
+      if(!PLAYER_CONTROLS.contains(control)){result.cancel();return true;}
+      if(control.equals("open")||control.equals("share"))home();
+      steerPlayer(control,p.opt("at"));result.confirm("true");return true;}
      if(action.equals("home")){home();result.confirm("true");return true;}
-     if(action.equals("signOut")){home();setup.evaluateJavascript("window.eServerSetup.signOut()",null);result.confirm("true");return true;}
+     if(action.equals("signOut")){serverPlays=null;home();setup.evaluateJavascript("window.eServerSetup.signOut()",null);result.confirm("true");return true;}
      if(action.equals("socket-open")){openSocket(id,p.getString("url"),p.optJSONArray("protocols"),requester);}
      else if(action.equals("socket-send")){WebSocketClient socket=sockets.get(socketKey(requester,id));if(socket==null||!socket.isOpen())throw new Exception();if(p.optBoolean("binary"))socket.send(Base64.decode(p.getString("data"),2));else socket.send(p.getString("data"));}
      else if(action.equals("socket-close")){WebSocketClient socket=sockets.remove(socketKey(requester,id));if(socket!=null)socket.close(p.optInt("code",1000),p.optString("reason",""));}
@@ -268,7 +275,7 @@ public final class MainActivity extends Activity {
  }
  void hideOpening(){if(opening!=null){((ViewGroup)opening.getParent()).removeView(opening);opening=null;}}
  void connect(String address)throws Exception{String checked=server(address);getSharedPreferences("push",0).edit().putBoolean("seen:"+checked,true).apply();if(token.isEmpty())throw new Exception("Sign in before choosing an e-server.");
-  runOnUiThread(()->{home();served=checked;setup.setVisibility(View.GONE);showOpening();
+  runOnUiThread(()->{home();served=checked;steerPlayer("behind",true);setup.setVisibility(View.GONE);showOpening();
    final int turn=opened;final String there=Road.of(this,checked);
    if(there.isEmpty()){open(checked,checked,"");return;}
    network.execute(()->{final String road=Road.answers(there,Road.FIRST_MS)?there:checked;runOnUiThread(()->{if(turn==opened)open(checked,road,"");});});
@@ -309,7 +316,7 @@ public final class MainActivity extends Activity {
   String home=served,held=pinSession(origin);
   if(home.isEmpty()||road.equals(origin))return;
   if(!held.isEmpty()&&pinSession(road).isEmpty())CookieManager.getInstance().setCookie(road,"sec_session="+held+"; Path=/; Secure; HttpOnly; SameSite=Lax");
-  home();served=home;setup.setVisibility(View.GONE);showOpening();
+  serverPlays=null;home();served=home;steerPlayer("behind",true);setup.setVisibility(View.GONE);showOpening();
   open(home,road,held.isEmpty()?"":chromePath(road)+(route.matches("[a-z][a-z-]{0,40}")?"&route="+route:""));
  }
  void open(String home,String checked,String path){origin=checked;lostRoad=0;remote=web();CookieManager.getInstance().setAcceptThirdPartyCookies(remote,false);root.addView(remote,new LinearLayout.LayoutParams(-1,0,1));
@@ -345,7 +352,7 @@ public final class MainActivity extends Activity {
     if("/desktop/chrome/".equals(path)){
      if(!inChrome)view.clearHistory();
      if(!inChrome)setup.evaluateJavascript("window.__serverOpen&&window.__serverOpen("+JSONObject.quote(home)+")",null);
-     inChrome=true;
+     inChrome=true;playerNeedsIsland(view);
      return;
     }
     inChrome=false;
@@ -503,7 +510,29 @@ public final class MainActivity extends Activity {
    @Override public void onError(Exception error){socketEvent(owner,requester,id,"error",JSONObject.NULL);}
   };socket.setConnectionLostTimeout(30);sockets.put(key,socket);socket.connect();
  }
- void home(){opened++;served="";clock.removeCallbacks(watchRoad);asleep=waking=lostPage=false;loaded="";hideOpening();leaveFullscreen();media=null;for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null){root.removeView(remote);remote.destroy();remote=null;}origin="";setup.setVisibility(View.VISIBLE);setup.evaluateJavascript("window.__serverOpen&&window.__serverOpen('')",null);}
+ // THE APP'S PLAYER GOES ON IN AN E-SERVER'S WINDOW, AND BACK (Owen, 2027-01-02; the desktop's is main.cjs). The setup
+ // page plays on behind the server's, whose island shows and steers it; what the server played goes on here when it is left.
+ static final Set<String> PLAYER_CONTROLS=new HashSet<>(Arrays.asList("toggle","locked-toggle","play","pause","next","previous","seek","rate","duck","exit","open","share"));
+ JSONObject appMusic,serverPlays;WebView playerShownIn;
+ void tellPlayer(){if(remote!=null&&remote==playerShownIn)remote.evaluateJavascript("window.__appMusic&&window.__appMusic("+(appMusic==null?"null":appMusic.toString())+")",null);}
+ void steerPlayer(String control,Object at){
+  String value=at==null||at==JSONObject.NULL?"undefined":at instanceof String?JSONObject.quote((String)at):at.toString();
+  setup.evaluateJavascript("window.__playerCommand&&window.__playerCommand("+JSONObject.quote(control)+","+value+")",null);
+ }
+ /** What follows a track is sent when it changes, and holds until it does. */
+ void serverMusic(JSONObject music){
+  if(music!=null&&!music.has("queue")&&serverPlays!=null&&music.optString("key").equals(serverPlays.optString("key")))try{
+   serverPlays.put("position",music.optLong("position")).put("paused",music.optBoolean("paused"));return;
+  }catch(JSONException ignored){}
+  serverPlays=music;
+ }
+ /** An e-server whose window cannot show the player would leave it playing with nothing to stop it. */
+ void playerNeedsIsland(WebView view){clock.postDelayed(()->{if(remote==view&&playerShownIn!=view&&appMusic!=null)steerPlayer("pause",null);},8000);}
+ void home(){
+  steerPlayer("behind",false);
+  if(serverPlays!=null&&!served.isEmpty())try{steerPlayer("take",serverPlays.put("server",served));}catch(JSONException ignored){}
+  serverPlays=null;playerShownIn=null;
+  opened++;served="";clock.removeCallbacks(watchRoad);asleep=waking=lostPage=false;loaded="";hideOpening();leaveFullscreen();media=null;for(WebSocketClient socket:sockets.values())socket.close();sockets.clear();if(remote!=null){root.removeView(remote);remote.destroy();remote=null;}origin="";setup.setVisibility(View.VISIBLE);setup.evaluateJavascript("window.__serverOpen&&window.__serverOpen('')",null);}
  @Override public void onBackPressed(){
   if(updates.shown())return;
   if(fullscreen!=null){leaveFullscreen();return;}
@@ -601,7 +630,13 @@ public final class MainActivity extends Activity {
   }finally{c.disconnect();}
  }
  final class Bridge {
-  @JavascriptInterface public void call(String key,String id,String operation,String payload){if(!hostKey.equals(key))return;final int generation=authGeneration;final boolean shelf=operation.startsWith("library");(shelf?library.work:network).execute(()->{Object value=null;String error=null;try{JSONObject p=new JSONObject(payload);if(shelf)value=library.call(operation,p);else switch(operation){
+  /** In the order it was said: the others go to threads of their own. */
+  void playerMusic(String id,String payload){runOnUiThread(()->{
+   try{appMusic=new JSONObject(payload).optJSONObject("music");}catch(JSONException e){appMusic=null;}
+   if(isFinishing()||isDestroyed())return;
+   tellPlayer();setup.evaluateJavascript("window.__nativeReply("+JSONObject.quote(id)+",{value:true})",null);
+  });}
+  @JavascriptInterface public void call(String key,String id,String operation,String payload){if(!hostKey.equals(key))return;if(operation.equals("playerMusic")){playerMusic(id,payload);return;}final int generation=authGeneration;final boolean shelf=operation.startsWith("library");(shelf?library.work:network).execute(()->{Object value=null;String error=null;try{JSONObject p=new JSONObject(payload);if(shelf)value=library.call(operation,p);else switch(operation){
    case "fetch":value=requestAt(p.getString("url"),p.optString("method","GET"),p.optString("body",""),false,generation);break;
    case "restore":value=saved==null?JSONObject.NULL:sanitized(saved);break;
    case "freshLaunch":value=freshLaunch&&origin.isEmpty();freshLaunch=false;break;
@@ -612,7 +647,7 @@ public final class MainActivity extends Activity {
    case "publicAccount":publicAccount=p.optJSONObject("account");value=true;break;
    case "microsoft":Updater.signingInUntil=System.currentTimeMillis()+600000;try{value=microsoft.signIn(MainActivity.this,generation);}finally{Updater.signingInUntil=0;}break;
    case "cancelMicrosoft":microsoft.cancel();value=true;break;
-   case "clear":synchronized(MainActivity.this){String previous=token;authGeneration++;token="";saved=null;persist();Push.forget(MainActivity.this,API,previous);revoke(previous);library.wipe();Road.keep(MainActivity.this,new JSONObject());}runOnUiThread(()->{home();CookieManager.getInstance().removeAllCookies(null);CookieManager.getInstance().flush();});value=true;break;
+   case "clear":serverPlays=null;synchronized(MainActivity.this){String previous=token;authGeneration++;token="";saved=null;persist();Push.forget(MainActivity.this,API,previous);revoke(previous);library.wipe();Road.keep(MainActivity.this,new JSONObject());}runOnUiThread(()->{home();CookieManager.getInstance().removeAllCookies(null);CookieManager.getInstance().flush();});value=true;break;
    case "cancelAccount":Updater.signingInUntil=0;synchronized(MainActivity.this){authGeneration++;}microsoft.cancel();value=true;break;
    case "probe":{String address=server(p.getString("origin"));HttpURLConnection c=(HttpURLConnection)new URL(address+"/healthz").openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(8000);c.setReadTimeout(8000);c.setRequestProperty("X-Easter-Desktop","e-server/1");try{boolean ok=false;if(c.getResponseCode()==200)try(InputStream in=c.getInputStream()){byte[] b=new byte[64];int length=in.read(b);ok=length>0&&new String(b,0,length,"UTF-8").trim().toLowerCase(Locale.ROOT).startsWith("ok");}value=new JSONObject().put("ok",ok);}finally{c.disconnect();}break;}
    case "awake":awake(server(p.getString("origin")),p.optBoolean("ready"));value=true;break;
